@@ -63,7 +63,7 @@ def package(out, distribution, windows):
                            env={**os.environ, "GOOS":"windows", "GOARCH":"amd64", "CGO_ENABLED":"0"},
                            check=True)
         suffix = "Distribuicao" if distribution else "Igreja"
-        with ZipFile(out / f"AD-Kasper-10-{suffix}.zip", "w", ZIP_DEFLATED) as archive:
+        with ZipFile(out / f"AD-Kasper-11-{suffix}.zip", "w", ZIP_DEFLATED) as archive:
             for p in sorted(stage.rglob("*")):
                 if p.is_file(): archive.write(p, p.relative_to(stage))
 
@@ -80,7 +80,7 @@ if __name__ == "__main__":
         if not path.exists() or path.read_text(encoding="utf8") != current:
             raise SystemExit("Cache desatualizado. Execute python tools/release.py.")
     else:
-        path.write_text(current, encoding="utf8")
+        path.write_bytes(current.encode("utf8"))  # sempre LF: o hash precisa ser o mesmo que o GitHub Pages serve
     if options.out:
         options.out.mkdir(parents=True, exist_ok=True)
         for profile in (False, True): package(options.out, profile, options.windows)

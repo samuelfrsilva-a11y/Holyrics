@@ -1,0 +1,388 @@
+// Interpretação de comandos falados em português. Só texto entra e só uma descrição da intenção sai:
+// não toca na interface, no microfone nem na projeção, e por isso pode ser testada sem áudio.
+(function () {
+  const H = (window.H = window.H || {});
+
+  const norm = (s) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+
+  // ---------- Números por extenso ----------
+  const UNITS = { um: 1, uma: 1, dois: 2, duas: 2, tres: 3, quatro: 4, cinco: 5, seis: 6, sete: 7, oito: 8, nove: 9 };
+  const TEENS = { dez: 10, onze: 11, doze: 12, treze: 13, catorze: 14, quatorze: 14, quinze: 15, dezesseis: 16, dezeseis: 16,
+    dezessete: 17, dezesete: 17, dezoito: 18, dezenove: 19, dezanove: 19 };
+  const TENS = { vinte: 20, trinta: 30, quarenta: 40, cinquenta: 50, sessenta: 60, setenta: 70, oitenta: 80, noventa: 90 };
+  const HUNDREDS = { cem: 100, cento: 100, duzentos: 200, trezentos: 300, quatrocentos: 400, quinhentos: 500,
+    seiscentos: 600, setecentos: 700, oitocentos: 800, novecentos: 900 };
+  const ORDINALS = { primeiro: 1, primeira: 1, segundo: 2, segunda: 2, terceiro: 3, terceira: 3, quarto: 4, quarta: 4,
+    quinto: 5, quinta: 5, sexto: 6, sexta: 6, setimo: 7, setima: 7, oitavo: 8, oitava: 8, nono: 9, nona: 9, decimo: 10, decima: 10 };
+
+  function tokenize(text) {
+    const s = String(text || '').toLowerCase().normalize('NFC')
+      .replace(/(\d)\s*[ºª°]/g, '$1')
+      .replace(/(\d)\s*[-–—]\s*(\d)/g, '$1 a $2')
+      .replace(/(\d)\s*[:.]\s*(\d)/g, '$1 : $2')
+      .replace(/\bdois\s+pontos\b/g, ' : ');
+    const raw = s.match(/[\p{L}\p{N}]+|:/gu) || [];
+    return raw.map((piece) => {
+      if (piece === ':') return { sym: ':', w: ':' };
+      if (/^\d+$/.test(piece)) return { n: Number(piece), w: piece, digits: true };
+      return { raw: piece, w: norm(piece) };
+    });
+  }
+
+  // Junta palavras de número ("vinte e três", "trezentos e cinco") num único token numérico.
+  function readNumber(T, start) {
+    const word = (i) => (T[i] && T[i].n === undefined && !T[i].sym ? T[i].w : '');
+    const first = word(start);
+    if (first in ORDINALS) return { n: ORDINALS[first], next: start + 1, ord: true };
+    // "um" e "uma" também são artigos: só contam como número depois de "capítulo" ou "versículo".
+    if (first === 'um' || first === 'uma') return { n: 1, next: start + 1, article: true };
+    let i = start, total = 0, stage = 0; // 1 centenas, 2 dezenas, 3 unidades ou 10–19
+    const piece = (w, level) => {
+      if (level === 1 && w in HUNDREDS) return [HUNDREDS[w], 1];
+      if (level === 1 && w in TENS) return [TENS[w], 2];
+      if (level === 1 && w in TEENS) return [TEENS[w], 3];
+      if (w in UNITS) return [UNITS[w], 3];
+      return null;
+    };
+    for (;;) {
+      let at = i, w = word(at);
+      if (w === 'e' && stage > 0 && stage < 3) { at++; w = word(at); } // "e" só liga partes de um número já começado
+      const hit = piece(w, stage === 2 ? 2 : 1);
+      if (!hit || (stage === 1 && hit[1] === 1)) break; // duas centenas seguidas não formam um número
+      total += hit[0]; stage = hit[1]; i = at + 1;
+      if (stage === 3) break;
+    }
+    return stage ? { n: total, next: i } : null;
+  }
+  function numberize(T) {
+    const out = [];
+    for (let i = 0; i < T.length;) {
+      if (T[i].n === undefined && !T[i].sym) {
+        const r = readNumber(T, i);
+        if (r) { out.push({ n: r.n, ord: !!r.ord, article: !!r.article, w: String(r.n) }); i = r.next; continue; }
+      }
+      out.push(T[i]); i++;
+    }
+    return out;
+  }
+
+  // ---------- Livros ----------
+  // Nomes falados (sem acento). Livros numerados entram pela família, que escolhe o livro pelo ordinal.
+  const FAMILIES = {
+    samuel: [8, 9], reis: [10, 11], cronicas: [12, 13], corintios: [45, 46], tessalonicenses: [51, 52],
+    timoteo: [53, 54], pedro: [59, 60], joao: [42, 61, 62, 63],
+  };
+  const PLAIN = [
+    [0, 'genesis'], [1, 'exodo'], [2, 'levitico'], [3, 'numeros'], [4, 'deuteronomio'], [5, 'josue'], [6, 'juizes'], [7, 'rute'],
+    [14, 'esdras'], [15, 'neemias'], [16, 'ester'], [18, 'salmo'], [18, 'salmos'], [19, 'proverbios'], [20, 'eclesiastes'],
+    [21, 'cantares'], [21, 'cantares de salomao'], [21, 'cantico dos canticos'], [21, 'canticos'], [22, 'isaias'], [23, 'jeremias'],
+    [24, 'lamentacoes'], [25, 'ezequiel'], [26, 'daniel'], [27, 'oseias'], [27, 'oseas'], [28, 'joel'], [29, 'amos'],
+    [30, 'obadias'], [30, 'abdias'], [31, 'jonas'], [32, 'miqueias'], [32, 'miqueas'], [33, 'naum'], [34, 'habacuque'],
+    [35, 'sofonias'], [36, 'ageu'], [37, 'zacarias'], [38, 'malaquias'], [39, 'mateus'], [40, 'marcos'], [41, 'lucas'],
+    [43, 'atos'], [43, 'atos dos apostolos'], [44, 'romanos'], [47, 'galatas'], [48, 'efesios'], [49, 'filipenses'],
+    [50, 'colossenses'], [55, 'tito'], [56, 'filemom'], [56, 'filemon'], [57, 'hebreus'], [58, 'tiago'], [64, 'judas'],
+    [65, 'apocalipse'],
+  ];
+  const NAMES = PLAIN.map(([bi, name]) => ({ bi, words: name.split(' ') }));
+  Object.keys(FAMILIES).forEach((name) => NAMES.push({ family: name, words: [name] }));
+  NAMES.sort((a, b) => b.words.length - a.words.length);
+  const FILLERS = new Set(['de', 'do', 'dos', 'da', 'aos', 'ao', 'a', 'carta', 'epistola', 'livro', 'o', 'os', 'sao', 'san', 'santo']);
+
+  // Jó só vale com o acento falado/escrito; "jo" solto é ambíguo com João e não é aceito.
+  function matchBookAt(T, i) {
+    const t = T[i];
+    if (!t || t.n !== undefined || t.sym) return null;
+    if (t.raw === 'jó' || t.raw === 'jô') return { bi: 17, len: 1, plain: true };
+    for (const name of NAMES) {
+      if (name.words.every((w, k) => T[i + k] && T[i + k].n === undefined && !T[i + k].sym && T[i + k].w === w)) {
+        return { ...name, len: name.words.length };
+      }
+    }
+    return null;
+  }
+
+  // Resolve o livro numerado olhando as palavras anteriores ("primeira carta aos", "segundo", "1").
+  function resolveBook(T, i, hit) {
+    if (hit.plain || hit.bi !== undefined) return { bi: hit.bi, start: i };
+    const family = FAMILIES[hit.family];
+    let k = i - 1, steps = 0;
+    while (k >= 0 && steps < 4 && T[k].n === undefined && !T[k].sym && FILLERS.has(T[k].w)) { k--; steps++; }
+    const prefix = T[k];
+    // "Evangelho segundo João" é a forma antiga de dizer o Evangelho de João, não 2 João.
+    const gospel = hit.family === 'joao' && T[k - 1] && T[k - 1].w === 'evangelho';
+    if (prefix && prefix.n >= 1 && !gospel) {
+      const index = hit.family === 'joao' ? family[prefix.n] : family[prefix.n - 1];
+      if (index !== undefined && prefix.n <= (hit.family === 'joao' ? 3 : family.length)) return { bi: index, start: k };
+    }
+    if (hit.family === 'joao') return { bi: 42, start: i };
+    return null; // "Pedro", "Reis" ou "Coríntios" sem número não identificam o livro
+  }
+
+  // ---------- Referência depois do livro ----------
+  const CAP = new Set(['capitulo', 'cap', 'capitulos']);
+  const VERSE = new Set(['versiculo', 'versiculos', 'verso', 'versos', 'v', 'vers']);
+  const RANGE = new Set(['a', 'ao', 'ate']);
+  // Número falado ou escrito no lugar i; o artigo "um/uma" só vale logo depois de "capítulo" ou "versículo".
+  const numberAt = (T, i) => {
+    const t = T[i];
+    if (!t || t.n === undefined) return null;
+    if (t.article && !(i > 0 && (CAP.has(T[i - 1].w) || VERSE.has(T[i - 1].w) || T[i - 1].sym === ':'))) return null;
+    return t.n;
+  };
+  function parseTail(T, from) {
+    let i = from, v1 = null, v2 = null, pendingVerse = false;
+    while (T[i] && T[i].n === undefined && (CAP.has(T[i].w) || ['o', 'no', 'de', 'numero', 'n'].includes(T[i].w))) i++;
+    const ch = numberAt(T, i);
+    if (ch === null) return null;
+    i++;
+    let j = i;
+    if (T[j] && T[j].sym === ':') j++;
+    while (T[j] && T[j].n === undefined && (VERSE.has(T[j].w) || ['do', 'de', 'desde', 'dos', 'o', 'no', 'numero'].includes(T[j].w))) j++;
+    const first = numberAt(T, j);
+    if (first !== null) { v1 = first; i = j + 1; } else if (j > i && VERSE.has(T[j - 1].w)) pendingVerse = true;
+    if (v1 !== null) {
+      let r = i;
+      if (T[r] && T[r].n === undefined && RANGE.has(T[r].w)) {
+        r++;
+        while (T[r] && T[r].n === undefined && (['o', 'ao', 'versiculo', 'verso'].includes(T[r].w))) r++;
+        const last = numberAt(T, r);
+        if (last !== null) { v2 = last; i = r + 1; }
+      }
+    }
+    return { ch, v1, v2, end: i, pendingVerse };
+  }
+
+  const NEGATORS = new Set(['nao', 'nunca', 'jamais', 'evite', 'evitem', 'sem', 'ninguem']);
+  const negated = (T, anchor) => T.slice(Math.max(0, anchor - 4), anchor).some((t) => NEGATORS.has(t.w));
+
+  // ---------- Cada tipo de comando ----------
+  function findBible(T) {
+    for (let i = 0; i < T.length; i++) {
+      const hit = matchBookAt(T, i);
+      if (!hit) continue;
+      const book = resolveBook(T, i, hit);
+      if (!book) return { anchor: i, intent: { type: 'none', reason: 'book-ambiguous' } };
+      const tail = parseTail(T, i + hit.len);
+      if (!tail) return { anchor: book.start, intent: { type: 'incomplete', what: 'chapter', bi: book.bi }, end: i + hit.len };
+      const ref = { bi: book.bi, ch: tail.ch, v1: tail.v1, v2: tail.v2, hasCh: true };
+      return {
+        anchor: book.start, end: tail.end,
+        intent: tail.v1 === null && tail.pendingVerse ? { type: 'incomplete', what: 'verse', ref }
+          : { type: 'bible', ref, scope: tail.v1 === null ? 'chapter' : 'verse' },
+      };
+    }
+    return null;
+  }
+
+  function hymnNumber(T, i) {
+    let k = i;
+    while (T[k] && T[k].n === undefined && ['de', 'do', 'da', 'numero', 'n', 'o', 'a', 'no', 'na', 'crista', 'cristao', 'cristas'].includes(T[k].w)) k++;
+    return T[k] && T[k].n !== undefined ? { number: T[k].n, end: k + 1 } : null;
+  }
+  function findHarpa(T, titles) {
+    for (let i = 0; i < T.length; i++) {
+      if (T[i].w === 'harpa' || T[i].w === 'hino' || T[i].w === 'hinos') {
+        const found = hymnNumber(T, i + 1);
+        if (found) return { anchor: i, end: found.end, intent: { type: 'harpa', number: found.number, via: 'number' } };
+      }
+      // "o número quinze da Harpa" / "o quinze da Harpa Cristã"
+      if (T[i].n !== undefined && !T[i].ord) {
+        const next = T[i + 1], after = T[i + 2];
+        if (next && ['da', 'na', 'de'].includes(next.w) && after && after.w === 'harpa') {
+          return { anchor: i, end: i + 3, intent: { type: 'harpa', number: T[i].n, via: 'number' } };
+        }
+      }
+    }
+    if (titles && titles.size) {
+      const joined = ' ' + T.map((t) => t.w).join(' ') + ' ';
+      const cue = T.some((t) => ['hino', 'harpa', 'cantar', 'cantemos', 'louvar', 'louvemos', 'entoar', 'entoemos', 'cante', 'cantaremos'].includes(t.w));
+      if (cue) {
+        let best = null;
+        for (const [title, numbers] of titles) {
+          if (!joined.includes(' ' + title + ' ')) continue;
+          if (!best || title.length > best.title.length) best = { title, numbers };
+          else if (title.length === best.title.length && title !== best.title) best = { title, numbers: [...best.numbers, ...numbers] };
+        }
+        if (best) {
+          if (best.numbers.length !== 1) return { anchor: 0, end: T.length, intent: { type: 'none', reason: 'title-ambiguous' } };
+          return { anchor: 0, end: T.length, intent: { type: 'harpa', number: best.numbers[0], via: 'title' } };
+        }
+      }
+    }
+    return null;
+  }
+
+  const CHORUS_CUES = ['repita', 'repetir', 'repete', 'repitam', 'repitamos', 'volte', 'voltar', 'voltemos', 'vamos', 'agora',
+    'cante', 'cantemos', 'cantar', 'passe'];
+  function findStanza(T) {
+    const chorus = T.findIndex((t) => t.w === 'coro' || t.w === 'refrao');
+    if (chorus >= 0 && T.some((t) => CHORUS_CUES.includes(t.w))) {
+      return { anchor: chorus, end: chorus + 1, intent: { type: 'stanza', which: 'chorus' } };
+    }
+    const s = T.findIndex((t) => t.w === 'estrofe' || t.w === 'estrofes');
+    if (s >= 0) {
+      const before = T[s - 1], after = T[s + 1];
+      if (before && before.n !== undefined && before.ord) return { anchor: s - 1, end: s + 1, intent: { type: 'stanza', which: 'number', n: before.n } };
+      if (after && after.n !== undefined) return { anchor: s, end: s + 2, intent: { type: 'stanza', which: 'number', n: after.n } };
+      if (before && before.w === 'ultima') return { anchor: s - 1, end: s + 1, intent: { type: 'stanza', which: 'last' } };
+      if (before && before.w === 'proxima') return { anchor: s - 1, end: s + 1, intent: { type: 'stanza', which: 'next' } };
+      if (before && before.w === 'anterior') return { anchor: s - 1, end: s + 1, intent: { type: 'stanza', which: 'prev' } };
+      if (after && after.w === 'anterior') return { anchor: s, end: s + 2, intent: { type: 'stanza', which: 'prev' } };
+    }
+    return null;
+  }
+
+  function findFollow(T) {
+    const f = T.findIndex((t) => t.w.startsWith('acompanh'));
+    if (f < 0) return null;
+    const stop = T.slice(Math.max(0, f - 3), f).some((t) => ['parar', 'pare', 'paremos', 'chega', 'encerrar', 'desligar', 'desligue', 'desative', 'interrompa', 'cancelar'].includes(t.w));
+    const rest = T.slice(f).map((t) => t.w);
+    const scope = rest.includes('leitura') || rest.includes('texto') ? 'reading' : rest.some((w) => ['canto', 'hino', 'letra', 'harpa', 'louvor'].includes(w)) ? 'singing' : null;
+    if (!scope) return null;
+    return { anchor: Math.max(0, f - 3), end: f + 1, intent: { type: 'follow', on: !stop, scope } };
+  }
+
+  // "Versículo oito", "capítulo treze", "do dez ao quinze": dependem do que já está aberto.
+  function findPart(T) {
+    let ch = null, v1 = null, v2 = null, anchor = -1;
+    for (let i = 0; i < T.length; i++) {
+      const w = T[i].w;
+      if (CAP.has(w) && numberAt(T, i + 1) !== null) { ch = T[i + 1].n; if (anchor < 0) anchor = i; i++; continue; }
+      if (VERSE.has(w) && v1 === null) {
+        let k = i + 1;
+        while (T[k] && T[k].n === undefined && ['numero', 'do', 'de', 'o'].includes(T[k].w)) k++;
+        if (numberAt(T, k) !== null) {
+          v1 = T[k].n; if (anchor < 0) anchor = i;
+          let r = k + 1;
+          if (T[r] && RANGE.has(T[r].w)) {
+            r++;
+            while (T[r] && T[r].n === undefined && ['o', 'ao', 'versiculo', 'verso'].includes(T[r].w)) r++;
+            if (T[r] && T[r].n !== undefined) v2 = T[r].n;
+          }
+        }
+      }
+    }
+    if (v1 === null && ch === null) {
+      // "vamos ler do dez ao quinze"
+      const read = T.findIndex((t) => ['ler', 'leia', 'leiam', 'leiamos', 'leitura'].includes(t.w));
+      if (read >= 0) {
+        for (let i = read + 1; i < T.length; i++) {
+          if (['do', 'de', 'desde'].includes(T[i].w) && T[i + 1] && T[i + 1].n !== undefined && T[i + 2] && RANGE.has(T[i + 2].w) && T[i + 3] && T[i + 3].n !== undefined) {
+            return { anchor: read, intent: { type: 'part', ch: null, v1: T[i + 1].n, v2: T[i + 3].n } };
+          }
+        }
+      }
+      return null;
+    }
+    return { anchor, intent: { type: 'part', ch, v1, v2 } };
+  }
+
+  const BACK = ['voltemos', 'volte', 'voltar', 'retorne', 'retornemos', 'volta'];
+  function findStep(T) {
+    const at = (w) => T.findIndex((t) => t.w === w);
+    const verse = T.findIndex((t) => VERSE.has(t.w));
+    const back = BACK.map(at).filter((i) => i >= 0);
+    if (at('anterior') >= 0 && (back.length || verse >= 0)) return { anchor: Math.min(at('anterior'), ...back, verse >= 0 ? verse : Infinity), intent: { type: 'step', dir: -1 } };
+    if (verse >= 0 && (at('proximo') >= 0 || at('seguinte') >= 0)) return { anchor: verse, intent: { type: 'step', dir: 1 } };
+    return null;
+  }
+
+  // ---------- Correções ("... versículo seis, desculpa, oito") ----------
+  const MARKERS = [['desculpa'], ['desculpe'], ['perdao'], ['perdoe'], ['quer', 'dizer'], ['ou', 'melhor'], ['na', 'verdade'], ['corrigindo'], ['errei'], ['opa'], ['digo']];
+  function splitCorrections(T) {
+    const parts = [[]];
+    for (let i = 0; i < T.length; i++) {
+      const marker = MARKERS.find((m) => m.every((w, k) => T[i + k] && T[i + k].w === w));
+      const notAfterNumber = T[i].w === 'nao' && T[i - 1] && T[i - 1].n !== undefined && T.slice(i + 1, i + 4).some((t) => t.n !== undefined);
+      if (marker) { parts.push([]); i += marker.length - 1; } else if (notAfterNumber) parts.push([]);
+      else parts[parts.length - 1].push(T[i]);
+    }
+    return parts.filter((p, i) => p.length || i === 0);
+  }
+
+  function patch(intent, T) {
+    const numbers = T.filter((t) => t.n !== undefined);
+    if (!numbers.length) return { intent, ok: true, unchanged: true };
+    if (intent.type === 'harpa') return { intent: { ...intent, number: numbers[numbers.length - 1].n, via: 'number' }, ok: true };
+    if (intent.type !== 'bible' && intent.type !== 'part') return { intent, ok: false };
+    const ref = intent.type === 'bible' ? { ...intent.ref } : { ch: intent.ch, v1: intent.v1, v2: intent.v2 };
+    const hasCap = T.some((t) => CAP.has(t.w)), hasVerse = T.some((t) => VERSE.has(t.w));
+    const nums = numbers.map((t) => t.n);
+    if (hasCap && !hasVerse) { ref.ch = nums[0]; ref.v1 = ref.v1 ?? null; }
+    else if (hasVerse) { ref.v1 = nums[0]; ref.v2 = nums.length > 1 ? nums[1] : null; }
+    else if (nums.length >= 2 && ref.v1 !== null && ref.v1 !== undefined) { ref.v1 = nums[0]; ref.v2 = nums[1]; }
+    else if (ref.v2 !== null && ref.v2 !== undefined) ref.v2 = nums[0];
+    else if (ref.v1 !== null && ref.v1 !== undefined) ref.v1 = nums[0];
+    else ref.ch = nums[0];
+    return {
+      ok: true,
+      intent: intent.type === 'bible' ? { ...intent, ref, scope: ref.v1 === null || ref.v1 === undefined ? 'chapter' : 'verse' }
+        : { type: 'part', ch: ref.ch, v1: ref.v1, v2: ref.v2 },
+    };
+  }
+
+  // "...capítulo treze versículo dois" dito como correção troca o capítulo e o versículo juntos.
+  function mergePart(intent, part) {
+    const ref = intent.type === 'bible' ? { ...intent.ref } : { ch: intent.ch, v1: intent.v1, v2: intent.v2 };
+    if (part.ch != null) { ref.ch = part.ch; ref.v1 = part.v1 ?? null; ref.v2 = part.v2 ?? null; } else { ref.v1 = part.v1; ref.v2 = part.v2 ?? null; }
+    return intent.type === 'bible' ? { ...intent, ref, scope: ref.v1 == null ? 'chapter' : 'verse' } : { type: 'part', ch: ref.ch, v1: ref.v1, v2: ref.v2 };
+  }
+
+  // ---------- Entrada principal ----------
+  function parseTokens(T, options) {
+    const found = [];
+    const add = (f) => { if (f) found.push(f); };
+    add(findFollow(T));
+    add(findStanza(T));
+    if (options.harpa !== false) add(findHarpa(T, options.titles));
+    if (options.bible !== false) {
+      add(findBible(T));
+    }
+    if (options.bible !== false && !found.some((f) => ['bible', 'incomplete'].includes(f.intent.type))) {
+      add(findPart(T)); add(findStep(T));
+    }
+    if (!found.length) {
+      // "Harpa Cristã" ou "o hino" sem número: o número pode vir no resultado seguinte.
+      const cue = options.harpa !== false && T.some((t) => t.w === 'harpa' || t.w === 'hino');
+      return cue ? { type: 'incomplete', what: 'hymn' } : { type: 'none', reason: 'no-command' };
+    }
+    found.sort((a, b) => a.anchor - b.anchor);
+    const first = found[0];
+    if (first.intent.type !== 'none' && negated(T, first.anchor)) return { type: 'none', reason: 'negated' };
+    return first.intent;
+  }
+
+  const CUES = new Set(['agora', 'vamos', 'vamo', 'va', 'vai', 'passe', 'passemos', 'leia', 'leiam', 'ler', 'leiamos', 'abra', 'abram',
+    'mostre', 'mostrem', 'projete', 'projetem', 'volte', 'voltemos', 'voltar', 'retorne', 'retornemos', 'proximo', 'seguinte']);
+
+  // options: { titles: Map(título normalizado → [números]), bible:false, harpa:false }
+  function parse(text, options = {}) {
+    const T = numberize(tokenize(text));
+    const parts = splitCorrections(T);
+    let intent = parseTokens(parts[0], options);
+    let corrected = false, uncertain = false;
+    for (const part of parts.slice(1)) {
+      const again = parseTokens(part, options);
+      if (again.type === 'bible' || again.type === 'harpa') { intent = again; corrected = true; continue; }
+      if (intent.type === 'none' || intent.type === 'incomplete') continue;
+      if (again.type === 'part' && (intent.type === 'bible' || intent.type === 'part')) { intent = mergePart(intent, again); corrected = true; continue; }
+      const result = patch(intent, part);
+      if (!result.ok) uncertain = true;
+      else if (!result.unchanged) { intent = result.intent; corrected = true; }
+    }
+    const cue = T.some((t) => CUES.has(t.w));
+    return { ...intent, cue, ...(corrected ? { corrected: true } : {}), ...(uncertain ? { uncertain: true } : {}) };
+  }
+
+  function titleIndex(hymns) {
+    const map = new Map();
+    for (const h of hymns || []) {
+      const key = tokenize(h.titulo).map((t) => t.w).join(' ');
+      if (!key || (key.split(' ').length < 2 && key.length < 8)) continue;
+      map.set(key, [...(map.get(key) || []), h.numero]);
+    }
+    return map;
+  }
+
+  H.nlu = { parse, tokenize, numberize, titleIndex, norm };
+})();

@@ -25,6 +25,11 @@ class QuietServer(SimpleHTTPRequestHandler):
         pass
 
 
+class Server(ThreadingHTTPServer):
+    # O service worker baixa todos os arquivos de uma vez: a fila padrão (5) derruba conexões.
+    request_queue_size = 128
+
+
 def edition(name):
     return [{"chapters": [[f"{name} livro {book} capítulo {ch} verso {v}" for v in range(1, 21)]
                           for ch in range(1, 5)]} for book in range(1, 67)]
@@ -33,7 +38,7 @@ def edition(name):
 class OperatorTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.server = ThreadingHTTPServer(("127.0.0.1", 0), partial(QuietServer, directory=ROOT.parent))
+        cls.server = Server(("127.0.0.1", 0), partial(QuietServer, directory=ROOT.parent))
         threading.Thread(target=cls.server.serve_forever, daemon=True).start()
         cls.url = f"http://127.0.0.1:{cls.server.server_port}/{ROOT.name}/"
         cls.driver = sync_playwright().start()
@@ -695,7 +700,7 @@ class TwoScreensTest(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.server = ThreadingHTTPServer(("127.0.0.1", 0), partial(QuietServer, directory=ROOT.parent))
+        cls.server = Server(("127.0.0.1", 0), partial(QuietServer, directory=ROOT.parent))
         threading.Thread(target=cls.server.serve_forever, daemon=True).start()
         cls.origin = f"http://127.0.0.1:{cls.server.server_port}"
         cls.url = f"{cls.origin}/{ROOT.name}/"

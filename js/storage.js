@@ -4,7 +4,7 @@
 
   H.isProjectionOrigin = origin => origin === location.origin ||
     (location.protocol === 'file:' && origin === 'null');
-  H.VERSION = '10.0.0-rc.3';
+  H.VERSION = '11.0.0-rc.1';
   H.$ = (s, r = document) => r.querySelector(s);
   H.$$ = (s, r = document) => [...r.querySelectorAll(s)];
   H.esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));

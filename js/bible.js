@@ -128,6 +128,7 @@
 
   const cache = {};
   const normIndex = {}; // índice normalizado por versão para pesquisa rápida instantânea
+  const wordIndex = {}; // o mesmo índice sem pontuação, para o acompanhamento da leitura
   let quickKeyCaptureInstalled = false;
 
   const pendingLoads = new Map();
@@ -174,6 +175,7 @@
     bi: 0,
     ci: 0,
     sel: [],
+    touched: false, // o operador (ou a voz) já escolheu algo: a tela inicial em Gênesis 1 não é contexto
     data: null,
     data2: null,
   };
@@ -228,6 +230,7 @@
   }
 
   function stepChapter(d) {
+    S.touched = true;
     if (d > 0) {
       if (S.ci + 1 < S.data[S.bi].chapters.length) S.ci++;
       else if (S.bi + 1 < S.data.length) { S.bi++; S.ci = 0; } else return;
@@ -526,7 +529,7 @@
       await H.idb.set('bible_' + v, data);
       cache[v] = data;
       savedVersions.add(v);
-      delete normIndex[v];
+      delete normIndex[v]; delete wordIndex[v];
       if (v === S.ver || (S.cmp && v === S.ver2)) { ++versionChange; await refreshAll(); }
     },
     departmentSelection() {
@@ -545,7 +548,7 @@
           (ref.v2 != null && (ref.v2 < ref.v1 || ref.v2 > chapter.length))))) {
         H.toast('A referência está fora dos limites desta edição.'); return;
       }
-      S.bi = ref.bi;
+      S.bi = ref.bi; S.touched = true;
       S.ci = Math.max(0, Math.min(S.data[S.bi].chapters.length - 1, (ref.ch || 1) - 1));
       const n = verses().length;
       if (ref.v1 && n > 0) {
@@ -557,9 +560,46 @@
       }
       paintAll();
       if (ref.v1 && project && S.sel.length) {
-        if (S.sel[0] === S.sel[1]) H.rail.go(S.sel[0]);
+        // "arm" só prepara na coluna lateral: o próximo Projetar ou Próximo mostra a seleção.
+        if (project === 'arm') H.rail.arm(S.sel[0], S.sel[1]);
+        else if (S.sel[0] === S.sel[1]) H.rail.go(S.sel[0]);
         else H.rail.goRange(S.sel[0], S.sel[1]);
       }
+    },
+    bookName: (index) => BOOKS[index]?.[0] || '',
+    // O que está aberto agora (1-based), para o assistente de voz resolver "o versículo oito".
+    current() {
+      if (!S.data || S.bi == null) return null;
+      return { bi: S.bi, ch: S.ci + 1, v1: S.sel.length ? S.sel[0] + 1 : null, v2: S.sel.length && S.sel[1] > S.sel[0] ? S.sel[1] + 1 : null,
+        version: S.ver, active: S.touched && H.rail.meta().id === 'bible' };
+    },
+    // Confere uma referência na edição ativa sem alterar seleção nem saída.
+    async validate(ref) {
+      let data;
+      try { data = await load(S.ver); } catch (error) { return { ok: false, error: error.message }; }
+      const chapter = data[ref.bi]?.chapters?.[ref.ch - 1];
+      const label = `${BOOKS[ref.bi]?.[0] || '?'} ${ref.ch}` + (ref.v1 ? ':' + ref.v1 + (ref.v2 ? '–' + ref.v2 : '') : '');
+      if (!chapter) return { ok: false, label, error: 'Capítulo inexistente' };
+      if (ref.v1 == null) return { ok: true, label, count: chapter.length, version: S.ver };
+      const end = ref.v2 ?? ref.v1;
+      if (ref.v1 < 1 || end < ref.v1 || end > chapter.length) return { ok: false, label, error: 'Versículo ou intervalo inexistente', count: chapter.length };
+      return { ok: true, label, count: chapter.length, version: S.ver, text: chapter.slice(ref.v1 - 1, end).join(' ') };
+    },
+    // Versículos do capítulo aberto e último versículo projetado, para acompanhar a leitura.
+    reading() {
+      if (!S.data || !S.sel.length || H.rail.meta().id !== 'bible' || H.live?.uid !== H.rail.meta().uid) return null;
+      return { bi: S.bi, ci: S.ci, last: S.sel[1], verses: verses().slice(), version: S.ver };
+    },
+    // Em quantos versículos da edição ativa a frase (já normalizada) aparece, fora do capítulo aberto?
+    countElsewhere(phrase) {
+      if (!S.data) return 0;
+      // Índice só de palavras (sem pontuação), montado na primeira consulta de cada edição.
+      const words = wordIndex[S.ver] || (wordIndex[S.ver] = getNormIndex(S.ver, S.data)
+        .map((item) => ({ bi: item.bi, ci: item.ci, w: ' ' + item.n.replace(/[^a-z0-9]+/g, ' ').trim() + ' ' })));
+      const needle = ' ' + phrase + ' ';
+      let found = 0;
+      for (const item of words) if (!(item.bi === S.bi && item.ci === S.ci) && item.w.includes(needle)) found++;
+      return found;
     },
     openQuick: openQuickModal,
     isQuickOpen() { return H.modal.isOpen() && !!H.$('#bqmIn'); },
@@ -570,11 +610,12 @@
     H.$('#bBooks').innerHTML = BOOKS.map((b, i) => `<button type="button" class="bk" data-i="${i}" style="--c:${cat(i).c}" title="${b[0]} · ${cat(i).n}"><b>${b[2]}</b><small>${b[0]}</small></button>`).join('');
     paintVers(); paintBooks();
 
-    H.$('#bBooks').onclick = (e) => { const b = e.target.closest('.bk'); if (b) { S.bi = +b.dataset.i; S.ci = 0; S.sel = []; paintBooks(); if (S.data) paintAll(); } };
-    H.$('#bChaps').onclick = (e) => { const b = e.target.closest('.num'); if (b) { S.ci = +b.dataset.i; S.sel = []; paintChaps(); paintVerses(); buildRail(); } };
+    H.$('#bBooks').onclick = (e) => { const b = e.target.closest('.bk'); if (b) { S.touched = true; S.bi = +b.dataset.i; S.ci = 0; S.sel = []; paintBooks(); if (S.data) paintAll(); } };
+    H.$('#bChaps').onclick = (e) => { const b = e.target.closest('.num'); if (b) { S.touched = true; S.ci = +b.dataset.i; S.sel = []; paintChaps(); paintVerses(); buildRail(); } };
     H.$('#bVerses').onclick = (e) => {
       const b = e.target.closest('.num'); if (!b) return;
       const i = +b.dataset.i;
+      S.touched = true;
       if (H.rail.meta().id !== 'bible') buildRail();
       // Primeiro clique seleciona (Shift estende o intervalo); clicar de novo na seleção projeta.
       if (e.shiftKey && S.sel.length) {

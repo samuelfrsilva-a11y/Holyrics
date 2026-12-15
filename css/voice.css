@@ -1,0 +1,84 @@
+/* Assistente de voz: painel compacto abaixo das abas. Só aparece no painel do operador. */
+.sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+.top .tools #btnVoice { gap: 6px; }
+.vdot { width: 9px; height: 9px; border-radius: 50%; background: #8fa0b0; flex: none; }
+#btnVoice[data-state='listening'] .vdot { background: #7ed6a3; box-shadow: 0 0 6px #7ed6a3; }
+#btnVoice[data-state='starting'] .vdot { background: #7ed6a3; }
+#btnVoice[data-state='await'] .vdot { background: var(--gold); box-shadow: 0 0 6px var(--gold); }
+#btnVoice[data-state='paused'] .vdot { background: #b9c4ce; }
+#btnVoice[data-state='offline'] .vdot, #btnVoice[data-state='blocked'] .vdot { background: #ff8f8f; }
+#btnVoice[aria-expanded='true'] { border-color: var(--gold); }
+
+.voice {
+  flex: none; display: flex; flex-direction: column; gap: 6px;
+  padding: 8px 22px 9px; background: #eef2f5; border-bottom: 1px solid var(--line-2);
+  font-size: 12.5px; color: var(--text-2);
+}
+.voice-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; min-width: 0; }
+.voice button { min-height: 32px; font-size: 13px; padding: 0 12px; }
+.voice select { min-height: 32px; max-width: 250px; font-size: 13px; background: #fff; }
+.voice select:disabled { background: #e8ecef; color: var(--muted); }
+.voice .seg { background: #fff; }
+.voice .seg button[aria-pressed='true'] { background: var(--accent-strong); color: #fff; }
+.voice .seg button:disabled { opacity: 0.5; }
+.voice .ck { display: inline-flex; align-items: center; gap: 6px; }
+.vfield { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 600; color: var(--text-2); }
+.vnote { margin: 0; font-size: 12px; color: var(--muted); }
+.vnote:empty { display: none; }
+
+.vstate {
+  display: inline-flex; align-items: center; gap: 7px; min-height: 32px; padding: 0 12px;
+  border-radius: 999px; border: 1px solid var(--line-2); background: #fff; color: var(--text); font-size: 13px;
+}
+.vstate b { font-weight: 700; }
+.vstate span { color: var(--muted); font-size: 12px; max-width: 46ch; white-space: normal; }
+.vstate span:empty { display: none; }
+.vstate[data-state='listening'], .vstate[data-state='starting'] { border-color: #5aa383; background: #e7f5ee; color: #1f5c43; }
+.vstate[data-state='await'] { border-color: #c79a43; background: #fff3d6; color: #6b4a0c; }
+.vstate[data-state='paused'] { border-color: #8fa0b0; background: #eaeef2; }
+.vstate[data-state='offline'], .vstate[data-state='blocked'] { border-color: #c06262; background: #fdecec; color: #7d2323; }
+
+.vmeter { display: inline-flex; flex-direction: column; gap: 3px; width: 150px; }
+.vmeter .bar { height: 8px; border-radius: 4px; background: #d6dde3; overflow: hidden; }
+.vmeter .bar[hidden] { display: none; }
+.vmeter i { display: block; height: 100%; width: 0; background: #3f9a72; transition: width 0.08s linear; }
+.vmeter[data-state='low'] i { background: #c79a43; }
+.vmeter[data-state='clip'] i { background: #c0392b; }
+.vmeter[data-state='silent'] i { background: #8fa0b0; }
+#vLevel { min-width: 18ch; font-weight: 600; }
+#vLevel[data-state='ok'] { color: #1f5c43; }
+#vLevel[data-state='clip'], #vLevel[data-state='denied'], #vLevel[data-state='lost'], #vLevel[data-state='error'] { color: #9c2b2b; }
+#vLevel[data-state='silent'], #vLevel[data-state='low'] { color: #6b4a0c; }
+
+.vheard { flex: 1 1 320px; min-width: 0; font-size: 13px; }
+.vheard span { color: var(--muted); font-weight: 600; }
+.vheard q { color: var(--text); font-style: italic; quotes: none; }
+
+.vproposal {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 8px 12px;
+  border: 2px solid var(--gold); border-radius: 8px; background: #fff8e6; color: var(--text);
+}
+.vproposal:focus-visible { outline: 3px solid #398ab3; outline-offset: 2px; }
+.vp-text { flex: 1 1 280px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.vp-text b { font-size: 15px; }
+.vp-text span { max-height: 3.2em; overflow: hidden; color: var(--text-2); }
+.vp-text em { font-style: normal; color: #6b4a0c; font-weight: 600; }
+.vproposal small { color: var(--muted); }
+
+.vfoot { font-size: 12px; color: var(--muted); }
+.vfoot .vhist { margin-left: auto; }
+.vfoot .vnote { flex: 1 1 320px; }
+.vhist { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.vhist button { min-height: 24px; padding: 0 8px; font-size: 12px; }
+
+@media (max-width: 640px) {
+  /* Cabeçalho: o botão de voz fica só com o ícone; o estado aparece como um ponto sobreposto. */
+  .top .tools { gap: 4px; }
+  .top .tools button:not(.icon) { padding: 0 10px; }
+  .top .tools #btnVoice { position: relative; width: 36px; min-width: 36px; padding: 0; }
+  .top .tools #btnVoice .vdot { position: absolute; top: 5px; right: 5px; width: 8px; height: 8px; border: 1px solid #152e4b; }
+  .voice { padding: 8px 10px; }
+  .vmeter { width: 120px; }
+  .voice select { max-width: 100%; }
+}

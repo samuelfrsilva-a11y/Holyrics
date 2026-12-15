@@ -53,6 +53,8 @@
   let screenDetails = null;
   H.projWin = null;
   H.live = null;
+  // A saída está aberta e respondendo? O assistente de voz só projeta nesse caso.
+  H.outputOpen = () => ready && (nativeOutput || (!!H.projWin && !H.projWin.closed));
 
   function status(label, connected = false) {
     const pill = H.$('#projStatus');

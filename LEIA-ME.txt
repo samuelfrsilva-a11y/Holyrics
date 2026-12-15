@@ -1,4 +1,4 @@
-AD Kasper 10 • Como começar
+AD Kasper 11 • Como começar
 
 1. Extraia todos os arquivos do ZIP para uma pasta.
 2. No Windows 64 bits, conecte o projetor e escolha Win + P → Estender. Abra Abrir-AD-Kasper.exe e mantenha a janela do iniciador aberta durante o culto. Pelo Edge ou Chrome, ele abre o painel e posiciona a saída na segunda tela. Com um monitor, a saída abre em janela.
@@ -11,6 +11,7 @@ Operação durante o culto
 • Harpa e louvores da internet: o automático respeita o tempo de cada estrofe, com a pausa entre elas. Devagar, Normal e Acelerado (80%, 100% e 130%) ajustam o andamento. Use os botões − ou + para passos de 10%.
 • Internet: pesquise pelo título, pelo artista ou por um trecho da letra. Só aparecem louvores e hinos cristãos, sem clipes. Clique no resultado para ler a letra. “Projetar primeira estrofe” envia o texto para a igreja.
 • “Ocultar prévia” libera espaço no painel. A imagem continua no projetor.
+• Voz: o botão Voz abre o assistente. Ele começa em Manual, com o microfone desligado. Escolha Inteligente, Pregação ou Harpa Cristã e clique em Ligar escuta. Em “Conferir antes” cada pedido falado vira uma proposta: projete com o botão ou com Enter, cancele com Cancelar ou Esc. “Projetar automaticamente” só envia comandos completos e válidos. Para voltar ao manual, escolha Manual ou Desligar escuta. O Chrome e o Edge podem enviar o áudio a um serviço online de reconhecimento de voz. Nada é gravado. O README.md traz o ensaio de cinco minutos com a mesa.
 
 Edição Igreja
 A Harpa utilizada no projeto acompanha o pacote. Abra cada edição da Bíblia que pretende usar enquanto estiver conectado e aguarde a indicação “disponível offline”. A busca de letras na internet e o modo voz dependem de serviços externos.

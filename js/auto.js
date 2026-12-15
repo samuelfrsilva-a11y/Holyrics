@@ -127,7 +127,7 @@
     if (E.mode === 'voice') voice.start();
     ui();
   }
-  function pause() { E.paused = true; voice.stop(); ui(); }
+  function pause() { E.paused = true; voice.stop(); H.emit('autopause'); ui(); }
   function resume() { E.paused = false; E.last = now(); E.voiceErr = ''; if (E.mode === 'voice') voice.start(); ui(); }
   function stop() {
     E.on = false; E.paused = false; run = null;
@@ -151,6 +151,17 @@
     if (E.on && run) { E.dur = estimate(run.slides[run.idx]); E.acc = fraction * E.dur; }
     save(); H.rail.durations(); syncSettings(); ui();
   }
+  // Acompanhamento do canto pedido pelo painel de voz: usa o motor por voz sem mudar o modo salvo.
+  function follow(on) {
+    if (!on) { if (E.on && E.mode === 'voice') stop(); E.mode = cfg.mode; ui(); return true; }
+    if (!voice.supported() || !eligible(H.rail.meta())) return false;
+    if (E.on && E.mode === 'voice' && !E.paused) return true;
+    E.mode = 'voice';
+    if (E.on) { E.paused = false; E.voiceErr = ''; voice.start(); ui(); } else start();
+    return true;
+  }
+  function setSens(value) { cfg.voiceSens = clamp(Number(value) || 0.55, 0.3, 0.9); save(); syncSettings(); }
+
   // ---------- Reação ao que é projetado ----------
   H.on('slide', (slide) => {
     const m = H.live || { uid: -1, count: 0, idx: -1, end: -1 };
@@ -214,57 +225,46 @@
   }
   // Devolve o índice do slide que acabou de ser lido (ou -1). Também detecta pulos de até 2 slides.
   function findAdvance(slides, i, win, sens) {
-    const cur = tokens(textOf(slides[i])).join(' ');
     for (let j = i; j <= Math.min(i + 2, slides.length - 1); j++) {
       const exp = tokens(textOf(slides[j]));
       if (!exp.length) continue;
-      if (j > i && (exp.join(' ') === cur || win.length < exp.length * 0.5)) continue; // coro repetido não é "pulo"
+      // Um texto igual ao de um slide já cantado (coro repetido) é ambíguo: não é pulo.
+      if (j > i && (win.length < exp.length * 0.5 || slides.slice(0, i + 1).some((slide) => tokens(textOf(slide)).join(' ') === exp.join(' ')))) continue;
       const k = exp.length <= 2 ? exp.length : clamp(Math.round(exp.length * 0.25), 2, 4);
       if (tailHit(exp.slice(-k), win, k >= 4 ? 1 : 0) && cover(exp, win) >= (j === i ? sens : Math.max(sens, 0.7))) return j;
     }
     return -1;
   }
 
+  // Quem ouve é o serviço único H.speech; aqui só se consome o texto reconhecido.
   const voice = {
-    rec: null, on: false, finals: [], cur: [], consumed: 0, last: '',
-    supported() { return !!(window.SpeechRecognition || window.webkitSpeechRecognition); },
+    on: false, finals: [], interim: [], cur: [], consumed: 0, last: '', unsubscribe: null,
+    supported() { return H.speech.supported(); },
     reset() { this.consumed = this.cur.length; },
     start() {
       if (this.on) return;
-      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-      if (!SR) return;
-      const r = new SR();
-      r.lang = 'pt-BR'; r.continuous = true; r.interimResults = true; r.maxAlternatives = 1;
-      r.onresult = (e) => this.onResult(e);
-      r.onerror = (e) => this.onError(e);
-      r.onend = () => { // o Chrome encerra a escuta sozinho de tempos em tempos: reinicia
-        if (this.on && E.on && !E.paused && E.mode === 'voice') setTimeout(() => { if (this.on && this.rec === r) { try { r.start(); } catch (_) { /* já ativo */ } } }, 300);
-      };
-      this.rec = r; this.on = true; this.finals = []; this.cur = []; this.consumed = 0; this.last = '';
-      try { r.start(); } catch (_) { this.on = false; this.rec = null; E.voiceErr = 'Não foi possível iniciar o microfone.'; }
+      this.on = true; this.finals = []; this.interim = []; this.cur = []; this.consumed = 0; this.last = '';
+      this.unsubscribe = H.speech.subscribe((event) => this.onEvent(event));
+      H.speech.acquire('auto');
     },
     stop() {
+      if (!this.on) return;
       this.on = false;
-      const r = this.rec; this.rec = null;
-      if (r) { r.onend = r.onresult = r.onerror = null; try { r.abort(); } catch (_) { /* ok */ } }
+      if (this.unsubscribe) { this.unsubscribe(); this.unsubscribe = null; }
+      H.speech.release('auto');
     },
-    onError(e) {
-      const code = e && e.error;
-      if (code === 'no-speech' || code === 'aborted') return;
-      const msg = code === 'not-allowed' || code === 'service-not-allowed' ? 'Permissão do microfone negada. Libere o microfone para este site.'
-        : code === 'audio-capture' ? 'Microfone não encontrado.'
-          : code === 'network' ? 'O reconhecimento de voz precisa de internet.' : 'Erro no reconhecimento de voz: ' + code;
-      E.voiceErr = msg; H.toast(msg);
-      E.paused = true; this.stop(); ui();
-    },
-    onResult(e) {
-      let interim = '';
-      for (let i = e.resultIndex; i < e.results.length; i++) {
-        const res = e.results[i], t = res[0].transcript;
-        if (res.isFinal) this.finals.push(...tokens(t)); else interim += ' ' + t;
+    onEvent(event) {
+      if (!this.on) return;
+      if (event.type === 'state') {
+        if (event.state === 'error') { E.voiceErr = event.message; H.toast(event.message); E.paused = true; this.stop(); }
+        else E.voiceErr = event.state === 'retrying' ? event.message : '';
+        ui();
+        return;
       }
+      if (event.type === 'final') { this.finals.push(...tokens(event.text)); this.interim = []; }
+      else this.interim = tokens(event.text);
       if (this.finals.length > 400) { const drop = this.finals.length - 400; this.finals.splice(0, drop); this.consumed = Math.max(0, this.consumed - drop); }
-      this.cur = this.finals.concat(tokens(interim));
+      this.cur = this.finals.concat(this.interim);
       if (this.consumed > this.cur.length) this.consumed = this.cur.length;
       this.last = this.cur.slice(-7).join(' ');
       voiceCheck();
@@ -327,7 +327,7 @@
   }
   function mountSettings() {
     const box = H.$('#autoSettings');
-    box.innerHTML = `<h3>Avanço automático dos hinos</h3><p class="lead">Disponível na Harpa e nos louvores da internet, inclusive ao abri-los pelo roteiro. Cada slide dura o previsto para cantá-lo, com pausa entre as estrofes; nos louvores da internet o tempo vem da gravação. 100% é o andamento normal, valores menores deixam mais lento.</p>
+    box.innerHTML = `<h3>Avanço automático dos hinos</h3><p class="lead">Disponível na Harpa e nos louvores da internet, inclusive ao abri-los pelo roteiro. Cada slide dura o previsto para cantá-lo, com pausa entre as estrofes; nos louvores da internet o tempo vem da gravação. 100% é o andamento normal, valores menores deixam mais lento. O modo “Acompanhar a voz” usa o reconhecimento de voz do navegador, que pode enviar o áudio a um serviço online (Google, no Chrome; Microsoft, no Edge).</p>
       <div class="fx"><label for="aSpeed">Ritmo (%)</label><input type="number" id="aSpeed" min="50" max="200" step="5">
       <label for="aMode">Modo</label><select id="aMode"><option value="time">Intervalo fixo</option><option value="voice" ${voice.supported() ? '' : 'disabled'}>Acompanhar a voz (experimental)</option></select>
       <label for="aFinS">Ao terminar</label><select id="aFinS"><option value="wall">Papel de parede</option><option value="stay">Manter o último slide</option><option value="loop">Repetir o hino</option></select></div>
@@ -358,6 +358,10 @@
   H.auto = {
     cfg, eligible, estimate, baseSeconds, fmt, init, mountSettings, toggle, stop,
     faster: () => setSpeed(cfg.speed + 10), slower: () => setSpeed(cfg.speed - 10),
+    follow, setSens, DEFAULT_SENS: 0.55,
     get running() { return E.on; },
+    get internal() { return E.internal; },
+    get voiceFollowing() { return E.on && E.mode === 'voice'; },
+    get paused() { return E.paused; },
   };
 })();

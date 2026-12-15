@@ -1,0 +1,143 @@
+// Acompanhamento da leitura bíblica pela voz. Compara sequências de palavras ouvidas com o versículo
+// atual e os próximos da edição ativa. Nunca avança por tempo: sem evidência, a saída fica parada.
+(function () {
+  const H = (window.H = window.H || {});
+
+  const SILENCE_MS = 15000, WINDOW = 40, MISS_LIMIT = 2;
+  const words = (text) => H.norm(text).split(/[^a-z0-9]+/).filter(Boolean);
+  // Palavras que o reconhecedor escreve diferente do versículo mas soam igual ("sinhor", "coraçao").
+  const sound = (w) => w.replace(/ss|sc|xc/g, 's').replace(/ch/g, 'x').replace(/lh/g, 'li').replace(/nh/g, 'ni').replace(/qu/g, 'k')
+    .replace(/c(?=[ei])/g, 's').replace(/ge|gi/g, (m) => 'j' + m[1]).replace(/[cç]/g, 'k').replace(/^h/, '').replace(/[zx]/g, 's')
+    .replace(/y/g, 'i').replace(/w/g, 'u').replace(/[mn](?=)/g, '').replace(/(.)+/g, '$1').replace(/[eo](?=)/g, (m) => (m === 'e' ? 'i' : 'u'));
+  const near = (a, b) => a === b
+    || (Math.min(a.length, b.length) >= 5 && Math.abs(a.length - b.length) <= 1 && distance(a, b) <= 1)
+    || (Math.min(a.length, b.length) >= 4 && sound(a) === sound(b))
+    || H.voiceProfile.same(a, b);
+  function distance(a, b) {
+    let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+    for (let i = 1; i <= a.length; i++) {
+      const row = [i];
+      for (let j = 1; j <= b.length; j++) row[j] = Math.min(prev[j] + 1, row[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      prev = row;
+    }
+    return prev[b.length];
+  }
+  const HESITATION = new Set(['eh', 'ah', 'uh', 'hum', 'hm', 'ahn', 'ahm', 'ne', 'hmm', 'uhm']);
+  // Maior trecho comum, na mesma ordem, entre o que foi ouvido e o versículo. Aguenta gagueira ("se se
+  // senhor"), hesitação ("ahn"), uma palavra engolida e uma palavra trocada pelo reconhecedor.
+  function longestRun(heard, verse) {
+    let best = { len: 0, at: 0, end: 0 };
+    for (let i = 0; i < heard.length; i++) {
+      for (let j = 0; j < verse.length; j++) {
+        let k = i, m = j, len = 0, gaps = 0;
+        while (k < heard.length && m < verse.length) {
+          if (near(heard[k], verse[m])) { len++; k++; m++; continue; }
+          if (!len) break;
+          const stutter = HESITATION.has(heard[k]) || heard[k] === heard[k - 1]
+            || (heard[k].length <= 3 && heard[k + 1] && heard[k + 1].startsWith(heard[k]));
+          if (stutter) { k++; continue; }
+          if (gaps >= 2) break;
+          if (m + 1 < verse.length && near(heard[k], verse[m + 1])) { m++; gaps++; continue; } // palavra engolida
+          if (k + 1 < heard.length && near(heard[k + 1], verse[m])) { k++; gaps++; continue; } // palavra a mais
+          if (k + 1 < heard.length && m + 1 < verse.length && near(heard[k + 1], verse[m + 1])) { k++; m++; gaps++; continue; } // trocada
+          break;
+        }
+        if (len > best.len) best = { len, at: j, end: m };
+      }
+    }
+    return best;
+  }
+  const contains = (verse, phrase) => {
+    for (let j = 0; j + phrase.length <= verse.length; j++) if (phrase.every((word, k) => near(word, verse[j + k]))) return true;
+    return false;
+  };
+
+  // api: { snapshot() → {last, verses[]} | null, advance(index), countElsewhere(frase), onChange(state, reason) }
+  H.readAlong = (api) => {
+    let on = false, state = 'idle', reason = '', finals = [], interim = [], seenAt = -1, evidenceAt = -1, misses = 0, quiet = null;
+
+    const change = (next, why = '') => {
+      if (state === next && reason === why) return;
+      state = next; reason = why;
+      api.onChange(state, reason);
+    };
+    const hay = () => finals.concat(interim).slice(-WINDOW);
+    const clearWindow = () => { finals = []; interim = []; misses = 0; evidenceAt = -1; };
+    const arm = () => {
+      if (quiet) clearTimeout(quiet);
+      quiet = setTimeout(() => { quiet = null; if (on && state === 'following') change('paused', 'silence'); }, SILENCE_MS);
+    };
+    const need = (verse) => Math.min(3, verse.length);
+    // Cada versículo concluído ensina ao perfil ativo como esta voz é reconhecida.
+    const learn = (heard, verse) => { if (api.learn && verse.length) api.learn(heard, verse, near); };
+
+    function evaluate(snap, isFinal, tokens) {
+      const current = words(snap.verses[snap.last] || '');
+      const next = words(snap.verses[snap.last + 1] || ''), after = words(snap.verses[snap.last + 2] || '');
+      const heard = hay();
+      const here = longestRun(heard, current), one = next.length ? longestRun(heard, next) : { len: 0 };
+      const two = after.length ? longestRun(heard, after) : { len: 0 };
+
+      const readingNow = here.len >= need(current) && current.length > 0;
+      if (readingNow) { evidenceAt = snap.last; misses = 0; if (state === 'paused') change('following'); }
+
+      // Evidência de que o próximo versículo começou a ser lido.
+      let target = -1, run = null, verse = null;
+      if (next.length && one.len >= need(next)) { target = snap.last + 1; run = one; verse = next; }
+      else if (after.length && two.len >= Math.max(5, need(after))) { target = snap.last + 2; run = two; verse = after; }
+      // A leitura chegou ao fim do versículo atual: passa já, sem esperar o próximo começar.
+      if (target < 0 && readingNow && next.length && here.end >= current.length - 1 && here.len >= Math.min(4, current.length)) {
+        target = snap.last + 1; run = null;
+      }
+      if (target >= 0 && run) {
+        const phrase = verse.slice(run.at, run.at + run.len);
+        // Igual ao versículo atual (repetição): só vale com um trecho longo.
+        if (contains(current, phrase.slice(0, need(current) || 1)) && run.len < 5) target = -1;
+        else if (api.countElsewhere(phrase.join(' ')) > 0 && evidenceAt !== snap.last) { change('paused', 'parallel'); return; }
+      }
+      if (target >= 0) {
+        change('following');
+        if (readingNow) learn(heard, current);
+        clearWindow(); evidenceAt = target; seenAt = target;
+        api.advance(target);
+        return;
+      }
+      if (isFinal && tokens.length >= 3 && !readingNow && one.len < 2 && two.len < 2) {
+        if (++misses >= MISS_LIMIT) change('paused', 'comment');
+      } else if (isFinal && (readingNow || one.len >= 2)) misses = 0;
+    }
+
+    return {
+      get state() { return state; },
+      get reason() { return reason; },
+      get on() { return on; },
+      start() {
+        if (on) return;
+        on = true; clearWindow(); seenAt = -1;
+        change(api.snapshot() ? 'following' : 'paused', api.snapshot() ? '' : 'not-live');
+        arm();
+      },
+      stop() {
+        on = false; clearWindow(); seenAt = -1;
+        if (quiet) { clearTimeout(quiet); quiet = null; }
+        change('idle');
+      },
+      // O operador mudou o versículo ou o item: o que foi ouvido antes deixa de valer.
+      reset() { clearWindow(); seenAt = -1; if (on && state === 'paused' && reason === 'silence') change('following'); },
+      feed(event) {
+        if (!on) return;
+        const tokens = words(event.text);
+        if (!tokens.length) return;
+        arm();
+        const snap = api.snapshot();
+        if (!snap) { change('paused', 'not-live'); return; }
+        // Outro versículo na tela (por mim ou pelo operador): o que foi ouvido antes não vale para ele.
+        if (seenAt !== snap.last) { clearWindow(); seenAt = snap.last; if (state === 'paused' && reason === 'not-live') change('following'); }
+        if (event.type === 'final') { finals.push(...tokens); interim = []; } else interim = tokens;
+        if (finals.length > 100) finals = finals.slice(-100);
+        evaluate(snap, event.type === 'final', tokens);
+      },
+    };
+  };
+  H.readAlong.near = near;
+})();

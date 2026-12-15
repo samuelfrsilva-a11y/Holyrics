@@ -117,6 +117,7 @@
       <kbd>Enter</kbd><span>Pesquisa rápida da Bíblia: no versículo, o primeiro Enter prepara e o segundo projeta</span>
       <kbd>Shift + clique</kbd><span>Na Bíblia, estende a seleção a um intervalo de versículos.</span>
       <kbd>2 cliques</kbd><span>Em hino, louvor ou versículo: o primeiro seleciona, o segundo projeta</span>
+      <kbd>Enter / Esc</kbd><span>Assistente de voz: com a proposta em foco, Enter projeta e Esc cancela</span>
       <kbd>?</kbd><span>Esta ajuda</span></div>
       <div class="actions"><button class="primary" onclick="H.modal.close()">Fechar</button></div>`);
   }
@@ -178,7 +179,8 @@
         <p class="lead">Escolha a edição correspondente ao arquivo. Importe uma Bíblia em JSON com 66 livros e seus capítulos.</p>
         <div class="restore-row"><select id="edition" aria-label="Edição bíblica"><option value="acf">ACF</option><option value="aa">AA</option><option value="nvi">NVI</option></select>
         <button id="importEdition">Importar Bíblia</button></div></section>
-      <section class="card" id="autoSettings"></section></div>`;
+      <section class="card" id="autoSettings"></section>
+      <section class="card" id="voiceSettings"></section></div>`;
     H.$('#cFont').value = s.font; H.$('#cAlign').value = s.align;
     H.$('#cShadow').checked = s.shadow; H.$('#cUpper').checked = s.upper; H.$('#cFade').checked = s.fade; H.$('#cRef').checked = s.showRef; H.$('#cCoro').checked = s.repeatChorus;
     const upd = () => {
@@ -204,6 +206,7 @@
       });
     };
     H.auto.mountSettings(); // monta depois, para não receber o handler genérico acima
+    H.voice.mountSettings(H.$('#voiceSettings'));
   }
 
   // ---------- Inicialização ----------
@@ -221,6 +224,7 @@
     });
   }
   H.auto.init();
+  H.voice.init();
   settings();
   startModule('Louvores', () => { H.songs.init(); heading('louvores','Louvores'); });
   if (window.KASPER_CONFIG.onlineLyrics) H.internet.init();
