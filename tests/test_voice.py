@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 import zipfile
 from functools import partial
@@ -1126,7 +1127,9 @@ class UpdateTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             site = Path(directory) / ROOT.name
             site.mkdir()
-            archive = subprocess.run(['git', 'archive', 'HEAD'], cwd=ROOT, check=True, capture_output=True).stdout
+            # A instalação anterior é o último commit sem o painel de voz (o que veio antes de js/voice.js).
+            added = subprocess.run(['git', 'log', '--diff-filter=A', '--format=%H', '--', 'js/voice.js'], cwd=ROOT, check=True, capture_output=True, text=True).stdout.split()[-1]
+            archive = subprocess.run(['git', 'archive', added + '~1'], cwd=ROOT, check=True, capture_output=True).stdout
             subprocess.run(['tar', '-x', '-C', str(site)], input=archive, check=True)
             # O sw.js commitado na versão anterior não confere com os arquivos (cache desatualizado):
             # a instalação de comparação precisa ser uma instalação que funcionava.
@@ -1171,6 +1174,7 @@ class UpdateTest(unittest.TestCase):
                 self.assertEqual(page.evaluate('H.VERSION'), old_version)
                 for opened in ctx.pages:
                     opened.close()
+                time.sleep(1.5)  # a nova versão assume só depois que a última aba antiga terminou de fechar
                 fresh = ctx.new_page()
                 fresh.on('pageerror', lambda e: errors.append(str(e)))
                 fresh.goto(url)
