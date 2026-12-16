@@ -30,14 +30,38 @@
   const target = location.protocol === 'file:' ? '*' : location.origin;
   const preview = H.$('#preview');
   const previewButton = H.$('#togglePreview');
+  // A prévia mostra o que o próximo "Projetar" enviaria (seleção pendente e fundo em preparação).
+  // Ela nunca altera o estado ao vivo: só o renderizador compartilhado recebe uma cópia derivada.
+  let stagedWall = null;
+  const liveName = () => H.state.screen === 'black' ? 'tela preta' : H.state.screen === 'white' ? 'tela branca'
+    : H.state.slide ? H.state.slide.label : 'papel de parede';
+  H.refreshPreview = () => {
+    const slide = H.rail?.staged?.() || null;
+    const differs = !!slide || !!stagedWall;
+    const view = differs ? { ...H.state, slide: slide || H.state.slide, screen: slide ? 'normal' : H.state.screen, wallpaper: stagedWall || H.state.wallpaper } : H.state;
+    if (!preview.hidden) H.renderStage(preview, view);
+    const tag = H.$('#onAir');
+    if (tag) { tag.hidden = !differs || preview.hidden; tag.textContent = 'No telão · ' + liveName(); }
+  };
+  H.preview = {
+    get wall() { return stagedWall; },
+    setWall(wall) { stagedWall = wall && wall.id !== H.state.wallpaper?.id ? wall : null; H.refreshPreview(); },
+  };
+  H.on('preview', () => H.refreshPreview());
   function showPreview(visible) {
     preview.hidden = !visible;
     previewButton.setAttribute('aria-expanded', String(visible));
     previewButton.textContent = visible ? 'Ocultar prévia' : 'Mostrar prévia';
-    if (visible) H.renderStage(preview, H.state);
+    H.$('#previewOff').hidden = visible;
+    if (visible) H.refreshPreview();
     else { for (const video of preview.querySelectorAll('video')) video.pause(); }
   }
   showPreview(H.ls.get('showPreview', true));
+  H.$('#expandPreview').onclick = () => {
+    if (preview.hidden) showPreview(true);
+    (preview.requestFullscreen || (() => Promise.reject()))
+      .call(preview).catch(() => H.toast('Não foi possível ampliar a prévia neste navegador.'));
+  };
   previewButton.onclick = () => {
     showPreview(preview.hidden);
     if (!preview.hidden) for (const video of preview.querySelectorAll('video[src]')) video.play().catch(() => {});
@@ -56,13 +80,22 @@
   // A saída está aberta e respondendo? O assistente de voz só projeta nesse caso.
   H.outputOpen = () => ready && (nativeOutput || (!!H.projWin && !H.projWin.closed));
 
+  // Quatro estados reais: janela fechada, em espera, ao vivo e tela coberta.
+  let linked = false;
+  function paintStatus() {
+    const pill = H.$('#projStatus'), { screen: cover, slide } = H.state;
+    pill.dataset.mode = !linked ? 'closed' : cover !== 'normal' ? 'cover' : slide ? 'live' : 'idle';
+    H.$('#outputMode').textContent = !linked ? '' : cover !== 'normal' ? ' · coberta' : slide ? ' · ao vivo' : ' · em espera';
+  }
   function status(label, connected = false) {
     const pill = H.$('#projStatus');
+    linked = connected;
     pill.classList.toggle('on', connected);
     pill.title = connected && !outputFullscreen && screen.isExtended
       ? label + '. Clique em qualquer lugar do painel para a projeção ocupar o projetor.' : label;
     pill.querySelector('span').textContent = label;
     H.$('#btnProj .btn-label').textContent = connected ? 'Ver projeção' : 'Abrir projeção';
+    paintStatus();
   }
 
   // ---------- Segunda tela ----------
@@ -163,11 +196,10 @@
     }
   }
   H.send = () => {
-    if (!preview.hidden) H.renderStage(preview, H.state);
+    H.refreshPreview();
     sendFrame();
-    const { screen, slide } = H.state;
-    H.$('#nowLabel').textContent = screen === 'normal' ? slide?.label || 'Papel de parede' : screen === 'black' ? 'Tela preta' : 'Tela branca';
-    H.$('#outputMode').textContent = screen !== 'normal' ? 'Coberta' : slide ? 'Slide ativo' : 'Em espera';
+    const { screen } = H.state;
+    paintStatus();
     for (const [id, mode] of [['cBlack','black'], ['cWhite','white']]) {
       H.$('#' + id).setAttribute('aria-pressed', String(screen === mode));
     }
@@ -195,7 +227,8 @@
   };
   H.step = (direction) => {
     const live = H.live;
-    if (!live || live.uid === H.rail.meta().uid) return H.rail.step(direction);
+    // Anterior e Próximo andam a partir do que está no telão; uma seleção preparada espera pelo Projetar.
+    if (!live || (live.uid === H.rail.meta().uid && !H.rail.hasPending())) return H.rail.step(direction);
     const index = direction > 0 ? live.end + 1 : live.idx - 1;
     if (live.slides[index]) H.project(live.slides[index], { ...live, idx: index, end: index });
   };

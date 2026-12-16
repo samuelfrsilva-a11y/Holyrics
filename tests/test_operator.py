@@ -391,12 +391,21 @@ class OperatorTest(unittest.TestCase):
         # Cada slide ganha tempo próprio, proporcional ao que se canta, e a barra mostra o total.
         expect(self.page.locator('#railHead .rail-total')).to_contain_text('min')
 
-    def test_screen_buttons_are_hidden_but_shortcuts_work(self):
+    def test_screen_buttons_and_shortcuts_work(self):
         screen = self.output()
-        for button in ('#cBlack', '#cWhite', '#cClear'):
-            expect(self.page.locator(button)).to_be_hidden()
+        for button in ('#cBlack', '#cClear'):
+            expect(self.page.locator(button)).to_be_visible()
+        expect(self.page.locator('#cWhite')).to_be_hidden()  # tela branca fica em "Mais controles"
         screen.keyboard.press('b')
         expect(screen.locator('.cover')).to_have_class('cover on')
+        self.page.locator('#cBlack').click()  # o botão faz o mesmo que a tecla B
+        expect(screen.locator('.cover')).to_have_class('cover')
+        self.page.locator('#btnMore').click()
+        self.page.locator('#cWhite').click()
+        expect(screen.locator('.cover')).to_have_class('cover on white')
+        self.page.keyboard.press('Escape')  # fecha o menu sem mexer na saída
+        expect(self.page.locator('#moreMenu')).to_be_hidden()
+        expect(screen.locator('.cover')).to_have_class('cover on white')
 
     def test_hymn_lines_are_not_broken_on_the_projector(self):
         screen = self.output()
@@ -417,6 +426,7 @@ class OperatorTest(unittest.TestCase):
 
     def test_output_preview_toggle_persists(self):
         screen = self.output()
+        self.page.locator('#btnMore').click()
         self.page.locator('#togglePreview').click()
         expect(self.page.locator('#preview')).to_be_hidden()
         self.hymn(1, True)
@@ -424,6 +434,7 @@ class OperatorTest(unittest.TestCase):
         self.page.reload()
         expect(self.page.locator('#preview')).to_be_hidden()
         expect(self.page.locator('#projStatus')).to_contain_text('conectada')
+        self.page.locator('#btnMore').click()
         self.page.locator('#togglePreview').click()
         expect(self.page.locator('#preview .ref')).to_contain_text('Harpa Cristã 1 ')
 
@@ -441,10 +452,12 @@ class OperatorTest(unittest.TestCase):
         expect(self.page.locator('#autoStatus')).to_contain_text('próximo em')
         self.tab('biblia')
         self.page.locator('#bRef').fill('Jo 3:16')
-        self.page.locator('#bRef').press('Enter')
-        expect(self.page.locator('#kqPreview')).to_contain_text('João 3:16')
+        expect(self.page.locator('#bHint')).to_contain_text('Preparado')  # prepara sozinho, sem enviar
+        expect(self.page.locator('#preview .ref')).to_contain_text('João 3:16')
+        expect(self.page.locator('#onAir')).to_contain_text('No telão')
         expect(self.output().locator('.ref')).to_contain_text('Harpa Cristã')
-        self.page.locator('#kqVerse').press('Enter')
+        self.page.locator('#bRef').press('Enter')
+        expect(self.output().locator('.ref')).to_contain_text('João 3:16')
         expect(self.page.locator('#preview .ref')).to_contain_text('João 3:16')
         expect(self.page.locator('#autoCard')).to_be_hidden()
         self.output().keyboard.press('a')
@@ -671,9 +684,16 @@ class OperatorTest(unittest.TestCase):
 
     def test_mobile_navigation(self):
         self.page.set_viewport_size({"width":390, "height":844})
-        self.page.locator('#btnRailToggle').click()
-        expect(self.page.locator('#sideRail')).to_have_class('rail open')
-        self.page.locator('#btnRailClose').click()
+        self.page.locator('#btnMenu').click()
+        expect(self.page.locator('#side')).to_have_class('side open')
+        self.page.locator('#btnMenuClose').click()
+        expect(self.page.locator('#side')).to_have_class('side')
+        self.page.locator('#viewSwitch [data-view="preview"]').click()
+        expect(self.page.locator('#preview')).to_be_visible()
+        expect(self.page.locator('#cProject')).to_be_visible()
+        self.page.locator('#viewSwitch [data-view="read"]').click()
+        expect(self.page.locator('#bVerses')).to_be_visible()
+        self.page.locator('#btnMenu').click()
         self.tab('departamentos')
         expect(self.page.locator('.dep-heading')).to_be_visible()
         self.assertTrue(self.page.evaluate('document.documentElement.scrollWidth <= innerWidth'))

@@ -244,33 +244,53 @@
     H.rail.go(S.sel[0]);
   }
 
-  // ----- Grades -----
+  // ----- Cabeçalho, faixa de capítulos e lista de versículos -----
+  const testament = (i) => (i < 39 ? 'Antigo Testamento' : 'Novo Testamento');
+  function paintHead() {
+    const chapters = S.data ? S.data[S.bi].chapters.length : 0;
+    H.$('#bTitleText').textContent = `${BOOKS[S.bi][0]} ${S.ci + 1}`;
+    H.$('#bTrail').innerHTML = `${testament(S.bi)} <span aria-hidden="true">/</span> ${cat(S.bi).n}`;
+    H.$('#bChapPrev').disabled = S.bi === 0 && S.ci === 0;
+    H.$('#bChapNext').disabled = !S.data || (S.bi === BOOKS.length - 1 && S.ci >= chapters - 1);
+  }
   function paintBooks() {
-    H.$$('#bBooks .bk').forEach((b) => b.classList.toggle('sel', +b.dataset.i === S.bi));
     H.$('#pane-biblia').style.setProperty('--bk', cat(S.bi).c);
+    paintHead();
   }
   function paintChaps() {
     const n = S.data ? S.data[S.bi].chapters.length : 0;
-    H.$('#bChaps').innerHTML = Array.from({ length: n }, (_, i) => `<button type="button" class="num ${i === S.ci ? 'sel' : ''}" data-i="${i}">${i + 1}</button>`).join('');
-    const s = H.$('#bChaps .sel'); if (s) s.scrollIntoView({ block: 'nearest' });
+    const strip = H.$('#bChaps');
+    strip.innerHTML = Array.from({ length: n }, (_, i) => `<button type="button" class="chap ${i === S.ci ? 'sel' : ''}" data-i="${i}" aria-label="Capítulo ${i + 1}" aria-pressed="${i === S.ci}" tabindex="${i === S.ci ? 0 : -1}">${i + 1}</button>`).join('');
+    const current = H.$('.sel', strip);
+    if (current) strip.scrollLeft = current.offsetLeft - (strip.clientWidth - current.offsetWidth) / 2;
+    paintHead();
   }
   function paintVerses() {
-    H.$('#bVerses').innerHTML = verses().map((_, i) => `<button type="button" class="num" data-i="${i}">${i + 1}</button>`).join('');
+    const second = S.cmp && S.data2 ? S.data2[S.bi]?.chapters[S.ci] || [] : null;
+    H.$('#bVerses').innerHTML = verses().map((text, i) =>
+      `<button type="button" class="num vrow" data-i="${i}" aria-pressed="false"><b>${i + 1}</b><span class="vtext">${H.esc(text)}${second && second[i] != null ? `<em class="v2"><small>${S.ver2.toUpperCase()}</small> ${H.esc(second[i])}</em>` : ''}</span><i class="vchk" aria-hidden="true">${H.ico('check')}</i></button>`).join('')
+      || `<div class="empty"><p>${S.data ? 'Capítulo sem versículos.' : 'Carregando a Bíblia…'}</p></div>`;
     markVerses();
   }
   function markVerses() {
     const [a, b] = S.sel.length ? S.sel : [-1, -1];
-    H.$$('#bVerses .num').forEach((n, i) => n.classList.toggle('sel', i >= a && i <= b));
+    H.$$('#bVerses .num').forEach((n, i) => {
+      const on = i >= a && i <= b;
+      n.classList.toggle('sel', on);
+      n.setAttribute('aria-pressed', String(on));
+      n.tabIndex = (a >= 0 ? i === a : i === 0) ? 0 : -1; // um só ponto de parada no Tab; as setas percorrem a lista
+    });
     const s = H.$('#bVerses .sel'); if (s) s.scrollIntoView({ block: 'nearest' });
   }
   function paintAll() { paintBooks(); paintChaps(); paintVerses(); buildRail(); }
 
   function paintVers() {
-    const html = (cur) => VERS.map(([v, s, l]) => `<button type="button" data-v="${v}" title="${l}" class="${v === cur ? 'on' : ''}">${s}</button>`).join('');
-    H.$('#bVers').innerHTML = html(S.ver);
-    H.$('#bVers2').innerHTML = html(S.ver2);
+    H.$('#bVers').innerHTML = VERS.map(([v, s, l]) => `<button type="button" role="menuitemradio" aria-checked="${v === S.ver}" data-v="${v}" class="${v === S.ver ? 'on' : ''}"><b>${s}</b><span>${l.split('– ')[1]}</span></button>`).join('');
+    H.$('#bVers2').innerHTML = VERS.map(([v, s, l]) => `<button type="button" data-v="${v}" title="${l}" class="${v === S.ver2 ? 'on' : ''}">${s}</button>`).join('');
+    H.$('#bVerLabel').textContent = S.ver.toUpperCase();
     H.$('#bVers2').hidden = !S.cmp;
     H.$('#bCmp').classList.toggle('on', S.cmp);
+    H.$('#bCmp').setAttribute('aria-pressed', String(S.cmp));
   }
 
   let versionChange = 0;
@@ -340,7 +360,8 @@
     box.onclick = (e) => {
       const row = e.target.closest('[data-r]'); if (!row) return;
       const r = out[+row.dataset.r];
-      H.bible.goto({ bi: r.bi, ch: r.ci + 1, v1: r.vi + 1 }, true);
+      // Um clique prepara o versículo; quem projeta é o botão Projetar (ou Enter, depois de preparar).
+      H.bible.goto({ bi: r.bi, ch: r.ci + 1, v1: r.vi + 1 }, 'arm');
     };
   }
 
@@ -613,23 +634,110 @@
       for (const item of words) if (!(item.bi === S.bi && item.ci === S.ci) && item.w.includes(needle)) found++;
       return found;
     },
+    // Inclui a seleção atual no roteiro, sem enviar nada à saída.
+    addToRoteiro() {
+      if (!S.sel.length) { H.toast('Selecione um versículo antes de adicionar ao roteiro.'); return false; }
+      if (H.rail.meta().id !== 'bible') buildRail();
+      return H.rail.runAction('dep-add');
+    },
     openQuick: openQuickModal,
     isQuickOpen() { return H.modal.isOpen() && !!H.$('#bqmIn'); },
     closeQuick() { if (H.$('#bqmIn')) H.modal.close(); },
   };
 
   H.bible.init = async function () {
-    H.$('#bBooks').innerHTML = BOOKS.map((b, i) => `<button type="button" class="bk" data-i="${i}" style="--c:${cat(i).c}" title="${b[0]} · ${cat(i).n}"><b>${b[2]}</b><small>${b[0]}</small></button>`).join('');
+    H.$('#bBooks').innerHTML = BOOKS.map((b, i) => `<button type="button" class="bk" data-i="${i}" style="--c:${cat(i).c}" title="${b[0]} · ${cat(i).n}" aria-pressed="false"><b>${b[2]}</b><small>${b[0]}</small></button>`).join('');
     paintVers(); paintBooks();
 
-    H.$('#bBooks').onclick = (e) => { const b = e.target.closest('.bk'); if (b) { S.touched = true; S.bi = +b.dataset.i; S.ci = 0; S.sel = []; paintBooks(); if (S.data) paintAll(); } };
-    H.$('#bChaps').onclick = (e) => { const b = e.target.closest('.num'); if (b) { S.touched = true; S.ci = +b.dataset.i; S.sel = []; paintChaps(); paintVerses(); buildRail(); } };
+    // ----- Seletor de livro e capítulo (área temporária; nada muda até escolher um capítulo) -----
+    const picker = H.$('#bPicker');
+    let pk = null, back = null;
+    function paintPicker() {
+      const q = keyOf(H.$('#bPickQ').value);
+      H.$$('#bBooks .bk').forEach((button) => {
+        const i = +button.dataset.i;
+        button.hidden = !!q && !ALIAS[i].some((name) => name.includes(q));
+        button.classList.toggle('sel', i === pk.bi);
+        button.setAttribute('aria-pressed', String(i === pk.bi));
+      });
+      H.$('#bPickBook').textContent = BOOKS[pk.bi][0];
+      const n = S.data ? S.data[pk.bi].chapters.length : 0;
+      H.$('#bPickChaps').innerHTML = Array.from({ length: n }, (_, i) => `<button type="button" class="chap ${pk.bi === S.bi && i === S.ci ? 'sel' : ''}" data-i="${i}">${i + 1}</button>`).join('');
+    }
+    function openPicker() {
+      if (!S.data) { H.toast('Aguarde o carregamento da Bíblia.'); return; }
+      back = { focus: document.activeElement, scroll: H.$('#bVerses').scrollTop };
+      pk = { bi: S.bi };
+      picker.hidden = false;
+      H.$('#bTitle').setAttribute('aria-expanded', 'true');
+      H.$('#bPickQ').value = '';
+      paintPicker();
+      H.$('#bPickQ').focus();
+    }
+    function closePicker(restore = true) {
+      if (picker.hidden) return;
+      picker.hidden = true;
+      H.$('#bTitle').setAttribute('aria-expanded', 'false');
+      if (restore && back) {
+        H.$('#bVerses').scrollTop = back.scroll;
+        if (back.focus && back.focus.isConnected) back.focus.focus({ preventScroll: true });
+      }
+      back = null;
+    }
+    H.bible.pickerOpen = () => !picker.hidden;
+    H.bible.closePicker = closePicker;
+    H.$('#bTitle').onclick = () => (picker.hidden ? openPicker() : closePicker());
+    H.$('#bPickClose').onclick = () => closePicker();
+    H.$('#bPickQ').oninput = paintPicker;
+    H.$('#bPickQ').onkeydown = (e) => {
+      if (e.key !== 'Enter') return;
+      e.preventDefault();
+      const first = H.$('#bBooks .bk:not([hidden])');
+      if (first) first.click();
+    };
+    H.$('#bBooks').onclick = (e) => { const button = e.target.closest('.bk'); if (button) { pk.bi = +button.dataset.i; paintPicker(); } };
+    H.$('#bPickChaps').onclick = (e) => {
+      const button = e.target.closest('.chap'); if (!button) return;
+      const i = +button.dataset.i;
+      if (pk.bi === S.bi && i === S.ci) { closePicker(); return; }
+      S.touched = true; S.bi = pk.bi; S.ci = i; S.sel = [];
+      paintAll();
+      closePicker(false);
+      H.$('#bTitle').focus({ preventScroll: true });
+    };
+
+    // ----- Faixa de capítulos: anterior, próximo e salto direto -----
+    H.$('#bChaps').onclick = (e) => {
+      const button = e.target.closest('.chap'); if (!button) return;
+      S.touched = true; S.ci = +button.dataset.i; S.sel = [];
+      paintChaps(); paintVerses(); buildRail();
+    };
+    // Um só ponto de parada no Tab; as setas percorrem os capítulos (sem acionar o avanço de slides).
+    H.$('#bChaps').onkeydown = (e) => {
+      if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
+      const buttons = H.$$('#bChaps .chap'), at = buttons.indexOf(document.activeElement);
+      if (at < 0) return;
+      e.preventDefault(); e.stopPropagation();
+      const to = e.key === 'Home' ? 0 : e.key === 'End' ? buttons.length - 1 : Math.max(0, Math.min(buttons.length - 1, at + (e.key === 'ArrowRight' ? 1 : -1)));
+      buttons.forEach((button, i) => { button.tabIndex = i === to ? 0 : -1; });
+      buttons[to].focus();
+    };
+    function moveChapter(d) {
+      if (!S.data) return;
+      if (d > 0) { if (S.ci + 1 < S.data[S.bi].chapters.length) S.ci++; else if (S.bi + 1 < S.data.length) { S.bi++; S.ci = 0; } else return; }
+      else if (S.ci > 0) S.ci--; else if (S.bi > 0) { S.bi--; S.ci = S.data[S.bi].chapters.length - 1; } else return;
+      S.touched = true; S.sel = [];
+      paintAll();
+    }
+    H.$('#bChapPrev').onclick = () => moveChapter(-1);
+    H.$('#bChapNext').onclick = () => moveChapter(1);
+
+    // ----- Lista de versículos: um clique prepara, o segundo na mesma seleção projeta -----
     H.$('#bVerses').onclick = (e) => {
       const b = e.target.closest('.num'); if (!b) return;
       const i = +b.dataset.i;
       S.touched = true;
       if (H.rail.meta().id !== 'bible') buildRail();
-      // Primeiro clique seleciona (Shift estende o intervalo); clicar de novo na seleção projeta.
       if (e.shiftKey && S.sel.length) {
         S.sel = [Math.min(S.sel[0], i), Math.max(S.sel[0], i)];
         H.rail.arm(S.sel[0], S.sel[1]); markVerses();
@@ -639,32 +747,115 @@
         S.sel = [i, i]; H.rail.arm(i); markVerses();
       }
     };
-    H.$('#bVers').onclick = (e) => { const b = e.target.closest('[data-v]'); if (b && b.dataset.v !== S.ver) changeVersions(() => { S.ver = b.dataset.v; if (S.ver2 === S.ver) S.ver2 = VERS.find((v) => v[0] !== S.ver)[0]; H.ls.set('bver', S.ver); }); };
+    H.$('#bVerses').onkeydown = (e) => {
+      const rows = H.$$('#bVerses .num'), at = rows.indexOf(document.activeElement);
+      if ((e.key === 'Enter' || e.key === ' ') && e.repeat) { e.preventDefault(); return; } // segurar a tecla não projeta
+      if (at < 0 || !['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
+      e.preventDefault();
+      const to = e.key === 'Home' ? 0 : e.key === 'End' ? rows.length - 1 : Math.max(0, Math.min(rows.length - 1, at + (e.key === 'ArrowDown' ? 1 : -1)));
+      rows.forEach((row, i) => { row.tabIndex = i === to ? 0 : -1; });
+      rows[to].focus();
+    };
+    H.$('#bVerBtn').onclick = () => {
+      const menu = H.$('#bVers');
+      menu.hidden = !menu.hidden;
+      H.$('#bVerBtn').setAttribute('aria-expanded', String(!menu.hidden));
+    };
+    const closeVersionMenu = () => { H.$('#bVers').hidden = true; H.$('#bVerBtn').setAttribute('aria-expanded', 'false'); };
+    H.$('#bVers').onclick = (e) => {
+      const b = e.target.closest('[data-v]'); closeVersionMenu();
+      if (b && b.dataset.v !== S.ver) changeVersions(() => { S.ver = b.dataset.v; if (S.ver2 === S.ver) S.ver2 = VERS.find((v) => v[0] !== S.ver)[0]; H.ls.set('bver', S.ver); });
+    };
+    document.addEventListener('click', (e) => { if (!e.target.closest('.verwrap')) closeVersionMenu(); });
     H.$('#bVers2').onclick = (e) => { const b = e.target.closest('[data-v]'); if (b && b.dataset.v !== S.ver2 && b.dataset.v !== S.ver) changeVersions(() => { S.ver2 = b.dataset.v; H.ls.set('bver2', S.ver2); }); };
     H.$('#bCmp').onclick = () => changeVersions(() => { S.cmp = !S.cmp; });
+    H.$('#bAdd').onclick = () => H.bible.addToRoteiro();
 
     const quickBtn = H.$('#bQuickOpen');
     if (quickBtn) quickBtn.onclick = () => openQuickModal('');
 
-    H.$('#bRef').onkeydown = async (e) => {
-      if (e.key !== 'Enter' || e.repeat || e.isComposing) return;
-      e.preventDefault();
-      const ref = H.parseRef(e.target.value);
-      if (!ref) { H.toast('Referência inválida. Ex.: jo 3:16'); return; }
-      if (ref.v1 === null) { H.bible.goto(ref, false); return; }
-      if (!S.data && !(await setVersions())) return;
-      const verses = S.data[ref.bi]?.chapters[ref.ch - 1];
-      if (!verses || ref.v1 < 1 || ref.v1 > verses.length ||
-          (ref.v2 !== null && (ref.v2 < ref.v1 || ref.v2 > verses.length))) {
-        H.toast('A referência está fora dos limites desta edição.'); return;
+    // ----- Campo único: referência ou palavra -----
+    // Referência com versículo válida prepara sozinha (a lista e a prévia acompanham); Enter projeta,
+    // uma vez só, e a repetição da tecla é ignorada. Texto livre busca por palavra.
+    const field = H.$('#bRef'), hint = H.$('#bHint'), suggest = H.$('#bSuggest');
+    let typing = 0, preparedKey = '', projectedAt = 0, projectedKey = '';
+    const say = (text, bad = false) => { hint.textContent = text; hint.classList.toggle('bad', bad); };
+    const refLabel = (ref) => `${BOOKS[ref.bi][0]} ${ref.ch}` + (ref.v1 ? ':' + ref.v1 + (ref.v2 ? '–' + ref.v2 : '') : '');
+    function classify(value) {
+      const t = value.trim();
+      if (!t) return { kind: 'empty' };
+      const ref = H.parseRef(t);
+      if (!ref) return t.length >= 2 ? { kind: 'words', text: t } : { kind: 'empty' };
+      if (!ref.hasCh) return { kind: 'book', ref, label: BOOKS[ref.bi][0] };
+      if (!S.data) return { kind: 'wait' };
+      const chapters = S.data[ref.bi]?.chapters || [];
+      const label = refLabel(ref);
+      if (ref.ch < 1 || ref.ch > chapters.length) return { kind: 'ref', ok: false, label, why: `${BOOKS[ref.bi][0]} tem ${chapters.length} capítulos.` };
+      const count = chapters[ref.ch - 1].length;
+      if (ref.v1 === null) return { kind: 'ref', ok: true, scope: 'chapter', ref, label, count };
+      const end = ref.v2 ?? ref.v1;
+      if (ref.v1 < 1 || end < ref.v1 || end > count) return { kind: 'ref', ok: false, label, why: `${BOOKS[ref.bi][0]} ${ref.ch} tem ${count} versículos.` };
+      return { kind: 'ref', ok: true, scope: 'verse', ref, label, count, key: [ref.bi, ref.ch, ref.v1, ref.v2].join('/') };
+    }
+    const hide = () => { suggest.hidden = true; suggest.replaceChildren(); field.setAttribute('aria-expanded', 'false'); };
+    function suggestBooks(value) {
+      const t = value.trim();
+      const found = t && !/\d/.test(t.replace(/^[1-3]\s*/, '')) ? matchBooks(t).slice(0, 5) : [];
+      if (!found.length) { hide(); return; }
+      suggest.replaceChildren(...found.map((i) => {
+        const li = document.createElement('li'), button = document.createElement('button');
+        button.type = 'button'; button.tabIndex = -1; button.textContent = `${BOOKS[i][0]} (${BOOKS[i][2]})`;
+        button.onmousedown = (e) => e.preventDefault();
+        button.onclick = () => { field.value = BOOKS[i][0] + ' '; field.focus(); update(); };
+        li.append(button); return li;
+      }));
+      suggest.hidden = false; field.setAttribute('aria-expanded', 'true');
+    }
+    // O que está pendente na Bíblia é mesmo o que foi digitado? (um clique na lista pode ter mudado a seleção)
+    const matches = (info) => info.key === preparedKey && H.rail.meta().id === 'bible' && S.bi === info.ref.bi && S.ci === info.ref.ch - 1
+      && S.sel[0] === info.ref.v1 - 1 && S.sel[1] === (info.ref.v2 ?? info.ref.v1) - 1;
+    async function prepare(info) {
+      preparedKey = info.key;
+      await H.bible.goto(info.ref, 'arm');
+    }
+    function update() {
+      clearTimeout(typing);
+      const info = classify(field.value);
+      projectedKey = '';
+      suggestBooks(field.value);
+      if (info.kind === 'empty') { say(''); preparedKey = ''; return; }
+      if (info.kind === 'wait') { say('Carregando a Bíblia…'); return; }
+      if (info.kind === 'words') { say('Busca por palavra · Enter para buscar'); return; }
+      if (info.kind === 'book') { say(`${info.label} · Enter abre o capítulo 1`); return; }
+      if (!info.ok) { say(`Fora dos limites: ${info.why}`, true); return; }
+      if (info.scope === 'chapter') { say(`${info.label} · ${info.count} versículos · Enter abre o capítulo`); return; }
+      say(`Referência válida: ${info.label}`);
+      if (matches(info)) return;
+      typing = setTimeout(() => { if (classify(field.value).key === info.key) prepare(info).then(() => say(`Preparado: ${info.label} · Enter projeta`)); }, 280);
+    }
+    field.oninput = update;
+    field.onkeydown = async (e) => {
+      if (e.isComposing) return;
+      if (e.key === 'Escape' && (field.value || !H.$('#bResults').hidden)) {
+        e.preventDefault(); e.stopPropagation();
+        field.value = ''; update(); closeSearch();
+        return;
       }
-      openQuickModal(BOOKS[ref.bi][0], ref);
-    };
-    H.$('#bSearch').onkeydown = async (e) => {
       if (e.key !== 'Enter') return;
-      const t = e.target.value.trim();
-      if (!t) { closeSearch(); return; }
-      if (await setVersions()) searchWords(t);
+      e.preventDefault();
+      if (e.repeat) return;
+      clearTimeout(typing);
+      const info = classify(field.value);
+      if (info.kind === 'empty') return;
+      if (info.kind === 'wait') { H.toast('Aguarde o carregamento da Bíblia.'); return; }
+      if (info.kind === 'words') { if (await setVersions()) searchWords(info.text); return; }
+      if (info.kind === 'book') { H.bible.goto(info.ref, false); say(`${info.label} aberto`); return; }
+      if (!info.ok) { H.toast('A referência está fora dos limites desta edição.'); say(`Fora dos limites: ${info.why}`, true); return; }
+      if (info.scope === 'chapter') { H.bible.goto(info.ref, false); say(`${info.label} aberto`); return; }
+      if (!matches(info)) { await prepare(info); say(`Preparado: ${info.label} · Enter projeta`); return; }
+      if (projectedKey === info.key && Date.now() - projectedAt < 1500) return; // sem disparo duplicado
+      projectedKey = info.key; projectedAt = Date.now();
+      if (H.commit()) say(`Projetado: ${info.label}`);
     };
 
     // Captura a primeira letra antes dos atalhos globais: inclusive A, B e W

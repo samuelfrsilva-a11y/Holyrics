@@ -75,6 +75,7 @@
   }
   function render() {
     if (!db) return;
+    H.emit('roteiro');
     const g = group(active),
       items = db[active],
       shown = items.filter((x) => filter === 'all' || x.type === filter);
@@ -312,5 +313,10 @@
   );
   H.repertoire.onExternalChange(reload);
   reload();
-  H.departamentos = { render, add };
+  // Resumo para o cartão "Roteiro" do painel: itens reais do roteiro ativo.
+  H.departamentos = {
+    render, add,
+    summary() { return db ? { id: active, name: group(active)[1], short: group(active)[2], items: db[active].map((x) => ({ id: x.id, title: x.title, type: x.type })) } : null; },
+    show(id, project = false) { const entry = db && db[active].find((x) => x.id === id); if (entry) showItem(entry, project); },
+  };
 })();

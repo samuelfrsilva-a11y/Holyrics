@@ -28,12 +28,53 @@
   }
 
   // ---- Fundo dos textos ----
+  const RECENT = 'wpRecent';
+  const everyWall = () => [...H.WALLS, ...uploads];
+  function remember(id) {
+    try { H.ls.set(RECENT, [id, ...H.ls.get(RECENT, []).filter((x) => x !== id)].slice(0, 12)); } catch { /* A escolha continua valendo nesta sessão. */ }
+  }
   async function apply(w) {
     await H.idb.set('wp_current', w);
     H.state.wallpaper = w;
+    remember(w.id);
+    H.preview.setWall(null);
     H.send();
     render();
+    paintRecents();
   }
+  // Três miniaturas: o fundo atual e os usados por último, completados com os fundos do tema.
+  function recents() {
+    const byId = new Map(everyWall().map((w) => [w.id, w]));
+    byId.set(H.state.wallpaper.id, byId.get(H.state.wallpaper.id) || H.state.wallpaper);
+    const order = [H.state.wallpaper.id, ...H.ls.get(RECENT, []), 'img-arco', 'img-lago', 'img-nuvens', ...byId.keys()];
+    return [...new Set(order)].map((id) => byId.get(id)).filter(Boolean).slice(0, 3);
+  }
+  // Escolher uma miniatura só prepara o fundo: ele vai ao telão junto com o próximo Projetar.
+  function stage(w) { H.preview.setWall(w); paintRecents(); }
+  function commitStaged() {
+    const w = H.preview.wall;
+    if (!w) return false;
+    H.state.wallpaper = w;
+    H.preview.setWall(null);
+    remember(w.id);
+    H.idb.set('wp_current', w).catch(() => {});
+    paintRecents();
+    return true;
+  }
+  const recentUrls = [];
+  function paintRecents() {
+    const box = H.$('#recentWalls');
+    if (!box) return;
+    recentUrls.splice(0).forEach((u) => URL.revokeObjectURL(u));
+    const chosen = (H.preview.wall || H.state.wallpaper).id;
+    box.innerHTML = recents().map((w) => {
+      const src = w.blob ? (recentUrls[recentUrls.length] = URL.createObjectURL(w.blob)) : srcOf(w);
+      const media = w.kind === 'css' ? `<div class="fill" style="background:${w.value}"></div>`
+        : w.kind === 'video' ? `<video src="${H.esc(src)}#t=0.1" muted preload="metadata"></video>` : `<img src="${H.esc(src)}" alt="">`;
+      return `<button type="button" class="rthumb ${w.id === chosen ? 'on' : ''}" data-id="${H.esc(w.id)}" aria-pressed="${w.id === chosen}" aria-label="Fundo ${H.esc(w.name || w.kind)}" title="${H.esc(w.name || w.kind)}">${media}<span class="chk">${H.ico('check')}</span></button>`;
+    }).join('');
+  }
+  const srcOf = (w) => (w.asset ? H.asset(w.asset) : w.value);
 
   function mediaUrl(input) {
     try {
@@ -43,7 +84,7 @@
   }
 
   function thumb(w, extra = '') {
-    const src = w.blob ? (urls[urls.length] = URL.createObjectURL(w.blob)) : w.value;
+    const src = w.blob ? (urls[urls.length] = URL.createObjectURL(w.blob)) : srcOf(w);
     let media;
     if (w.kind === 'css') media = `<div style="width:100%;height:100%;background:${w.value}"></div>`;
     else if (w.kind === 'image') media = `<img src="${H.esc(src)}" alt="">`;
@@ -95,7 +136,7 @@
         e.stopPropagation();
         uploads = uploads.filter((w) => w.id !== del.dataset.del);
         await H.idb.set('wp_uploads', uploads);
-        if (H.state.wallpaper.id === del.dataset.del) await apply(H.WALLS[0]); else render();
+        if (H.state.wallpaper.id === del.dataset.del) await apply(H.WALLS[0]); else { render(); paintRecents(); }
         return;
       }
       const t = e.target.closest('.thumb');
@@ -151,8 +192,13 @@
       showIdleName();
       H.$('#idlePick').onclick = pickIdle;
       H.$('#idleGo').onclick = () => { H.clear(); H.toast('Papel de parede exibido'); };
+      const box = H.$('#recentWalls');
+      if (box) box.onclick = (e) => { const t = e.target.closest('.rthumb'); const w = t && everyWall().find((x) => x.id === t.dataset.id); if (w) stage(w); };
       render();
+      paintRecents();
       H.send();
     },
+    // O Projetar do painel envia junto o fundo que estava em preparação.
+    commitStaged,
   };
 })();

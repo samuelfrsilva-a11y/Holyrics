@@ -3,16 +3,17 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#152e4b">
+<meta name="theme-color" content="#143323">
 <title>AD Kasper · Mesa de projeção</title>
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="departamentos.css">
 <link rel="stylesheet" href="css/stage.css">
 <link rel="stylesheet" href="css/operator.css">
 <link rel="stylesheet" href="css/voice.css">
+<link rel="stylesheet" href="css/design.css">
 <link rel="icon" href="data:,">
 </head>
-<body>
+<body data-tab="biblia" data-view="read">
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
   <symbol id="i-monitor" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></symbol>
   <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></symbol>
@@ -45,13 +46,22 @@
   <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></symbol>
   <symbol id="i-zap" viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></symbol>
   <symbol id="i-mic-off" viewBox="0 0 24 24"><path d="m2 2 20 20M9 9v2a3 3 0 0 0 5.1 2.1M15 9.3V5a3 3 0 0 0-5.7-1.3M5 11a7 7 0 0 0 11.2 5.6M19 11a7 7 0 0 1-.6 2.8M12 18v4"/></symbol>
+  <symbol id="i-lyre" viewBox="0 0 24 24"><path d="M5 3c0 7 1 11 7 14M19 3c0 7-1 11-7 14M12 17v4M9 21h6M8.5 6v8M12 4v11M15.5 6v8"/></symbol>
+  <symbol id="i-clipboard" viewBox="0 0 24 24"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4h6v3H9zM9 12h6M9 16h5"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></symbol>
+  <symbol id="i-chev-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
+  <symbol id="i-expand" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></symbol>
+  <symbol id="i-screen-off" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4M3 21 21 3"/></symbol>
+  <symbol id="i-logo" viewBox="0 0 24 24"><path d="M12 2c.8 2.2 3 3.4 3 5.8a3 3 0 0 1-6 0c0-1.700 1.100-3 2-4.200.2 1.400.6 2 1.100 2.600.5-1.200.5-2.600-.1-4.200zM3 14c3-.9 6-.5 9 1.300 3-1.800 6-2.200 9-1.300v6c-3-.9-6-.5-9 1.300C9 19.500 6 19.100 3 20z"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3.2"/></symbol>
   <symbol id="i-wifi-off" viewBox="0 0 24 24"><path d="m2 2 20 20M8.5 16.4a5 5 0 0 1 7 0M2 8.8a15 15 0 0 1 4.2-2.6M10.7 5.1A15 15 0 0 1 22 8.8M5 12.9a10 10 0 0 1 3.2-2M16.9 10.6A10 10 0 0 1 19 12.9M12 20h.01"/></symbol>
 </defs></svg>
-
-<header class="top">
-  <div class="brand">
-    <button id="btnRailToggle" class="ghost icon mobile-only" type="button" title="Abrir painel de controle e slides" aria-label="Abrir painel lateral"><svg class="ico"><use href="#i-menu"/></svg></button>
-    <span class="ad-emblem" aria-hidden="true">
+<div class="paisagem" aria-hidden="true"></div>
+<div class="app" id="app">
+  <aside class="side" id="side" aria-label="Navegação principal">
+    <div class="brand">
+      <span class="ad-emblem" aria-hidden="true">
       <svg viewBox="0 0 80 72" xmlns="http://www.w3.org/2000/svg" focusable="false">
         <defs>
           <linearGradient id="ad-gold" x1="0" y1="0" x2="0.65" y2="1">
@@ -70,33 +80,178 @@
         <path d="M40 64v4M14 59c8 0 15 2 21 5m31-5c-8 0-15 2-21 5" fill="none" stroke="#bd8b3e" stroke-width="1.2" stroke-linecap="round"/>
       </svg>
     </span>
-    <span class="ad-wordmark" aria-label="Assembleia de Deus – AD Kasper">
-      <span class="ad-church-name">AD Kasper</span>
-      <span class="ad-product-name">Assembleia de Deus</span>
-    </span>
+      <span class="ad-wordmark" aria-label="Assembleia de Deus – AD Kasper">
+        <span class="ad-church-name">AD Kasper</span>
+        <span class="ad-product-name">Assembleia de Deus</span>
+      </span>
+      <button id="btnMenuClose" class="ghost icon mobile-only" type="button" aria-label="Fechar menu"><svg class="ico"><use href="#i-x"/></svg></button>
+    </div>
+    <nav class="tabs" id="tabs" aria-label="Abas principais">
+      <button type="button" data-tab="biblia" class="active"><svg class="ico"><use href="#i-book"/></svg><span>Bíblia</span></button>
+      <button type="button" data-tab="harpa"><svg class="ico"><use href="#i-lyre"/></svg><span>Harpa Cristã</span></button>
+      <button type="button" data-tab="louvores"><svg class="ico"><use href="#i-music"/></svg><span>Louvores</span></button>
+      <button type="button" data-tab="internet"><svg class="ico"><use href="#i-globe"/></svg><span>Internet</span></button>
+      <button type="button" data-tab="departamentos"><svg class="ico"><use href="#i-clipboard"/></svg><span>Roteiros</span></button>
+      <button type="button" data-tab="parede"><svg class="ico"><use href="#i-image"/></svg><span>Papel de parede</span></button>
+      <button type="button" data-tab="config" class="tab-config"><svg class="ico"><use href="#i-gear"/></svg><span>Configurações</span></button>
+    </nav>
+    <div class="side-util">
+      <span id="offlineStatus" role="status">Verificando acesso offline…</span>
+      <span class="side-util-btns">
+        <button type="button" id="btnSearch" class="ghost" aria-label="Busca global" title="Busca global (Ctrl+K)"><svg class="ico"><use href="#i-search"/></svg><span>Busca</span><kbd>Ctrl K</kbd></button>
+        <button type="button" id="btnHelp" class="ghost icon" aria-label="Atalhos de teclado" title="Atalhos de teclado (?)"><svg class="ico"><use href="#i-help"/></svg></button>
+      </span>
+    </div>
+  </aside>
+  <div id="menuBackdrop" class="rail-backdrop" hidden></div>
 
-  </div>
+  <main class="app-main">
+    <div class="viewbar mobile-only">
+      <button id="btnMenu" class="ghost icon" type="button" aria-label="Abrir menu" aria-controls="side" aria-expanded="false"><svg class="ico"><use href="#i-menu"/></svg></button>
+      <div class="seg" id="viewSwitch" role="group" aria-label="Alternar entre leitura e prévia">
+        <button type="button" data-view="read" aria-pressed="true">Leitura</button>
+        <button type="button" data-view="preview" aria-pressed="false">Prévia</button>
+      </div>
+    </div>
 
-  <div class="tools">
-    <span id="offlineStatus" role="status">Verificando acesso offline…</span>
-    <span id="projStatus" class="pill" title="Projeção fechada"><i></i><span>Projeção fechada</span></span>
-    <button type="button" id="btnVoice" aria-label="Assistente de voz" aria-expanded="false" aria-controls="voicePanel" title="Assistente de voz"><svg class="ico"><use href="#i-mic"/></svg><span class="btn-label">Voz</span><i class="vdot" aria-hidden="true"></i></button>
-    <button type="button" id="btnProj" aria-label="Abrir projeção" class="primary"><svg class="ico"><use href="#i-monitor"/></svg><span class="btn-label">Abrir projeção</span></button>
-    <button type="button" id="btnSearch" aria-label="Busca global" title="Busca rápida (Ctrl+K)"><svg class="ico"><use href="#i-search"/></svg><span class="btn-label">Busca</span> <kbd>Ctrl K</kbd></button>
-    <button type="button" id="btnHelp" aria-label="Atalhos de teclado" class="ghost icon" title="Atalhos de teclado (?)"><svg class="ico"><use href="#i-help"/></svg></button>
-  </div>
-</header>
-  <nav class="tabs" id="tabs" aria-label="Abas principais">
-    <button type="button" data-tab="biblia" class="active"><svg class="ico"><use href="#i-book"/></svg><span>Bíblia</span></button>
-    <button type="button" data-tab="harpa"><svg class="ico"><use href="#i-music"/></svg><span>Harpa Cristã</span></button>
-    <button type="button" data-tab="louvores"><svg class="ico"><use href="#i-list"/></svg><span>Louvores</span></button>
-    <button type="button" data-tab="internet"><svg class="ico"><use href="#i-globe"/></svg><span>Internet</span></button>
-    <button type="button" data-tab="departamentos"><svg class="ico"><use href="#i-list"/></svg><span>Roteiros</span></button>
-    <button type="button" data-tab="parede"><svg class="ico"><use href="#i-image"/></svg><span>Papel de parede</span></button>
-    <button type="button" data-tab="config"><svg class="ico"><use href="#i-settings"/></svg><span>Configurações</span></button>
-  </nav>
+    <div class="center" id="center">
+      <section class="panes">
+        <div class="pane active" id="pane-biblia">
+          <header class="qhead">
+            <h1>Pesquisa rápida</h1>
+            <span id="bStatus" role="status"></span>
+            <button type="button" id="bQuickOpen" class="kbtn" title="Pesquisa rápida por livro, capítulo e versículo (F2)" aria-label="Pesquisa rápida por livro, capítulo e versículo, atalho F2">F2</button>
+          </header>
+          <div class="qfield">
+            <svg class="ico" aria-hidden="true"><use href="#i-search"/></svg>
+            <input id="bRef" type="text" role="combobox" aria-expanded="false" aria-controls="bSuggest" aria-describedby="bHint" aria-label="Ir para referência ou buscar palavra na Bíblia" placeholder="Referência ou palavra (ex.: gn 1:1)" autocomplete="off" spellcheck="false">
+            <button type="button" id="btnVoice" aria-label="Assistente de voz" aria-expanded="false" aria-controls="voicePanel" title="Assistente de voz"><svg class="ico"><use href="#i-mic"/></svg><i class="vdot" aria-hidden="true"></i></button>
+          </div>
+          <ul id="bSuggest" class="qsuggest" role="listbox" aria-label="Livros encontrados" hidden></ul>
+          <p id="bHint" class="qhint" role="status" aria-live="polite"></p>
+          <p id="bTrail" class="qtrail"></p>
+          <div class="qtitle">
+            <button type="button" id="bTitle" class="titlebtn" aria-haspopup="dialog" aria-expanded="false" aria-controls="bPicker" title="Escolher outro livro ou capítulo"><span id="bTitleText">Gênesis 1</span><svg class="ico" aria-hidden="true"><use href="#i-chev-down"/></svg></button>
+            <div class="verwrap">
+              <button type="button" id="bVerBtn" class="vbtn" aria-haspopup="menu" aria-expanded="false" aria-controls="bVers" title="Versão da Bíblia"><span id="bVerLabel">ACF</span><svg class="ico" aria-hidden="true"><use href="#i-chev-down"/></svg></button>
+              <div id="bVers" class="vmenu" role="menu" aria-label="Versão" hidden></div>
+            </div>
+          </div>
+          <div class="qstrip">
+            <button type="button" id="bChapPrev" class="stepbtn" aria-label="Capítulo anterior"><svg class="ico"><use href="#i-prev"/></svg></button>
+            <div id="bChaps" class="chapstrip" role="group" aria-label="Capítulos"></div>
+            <button type="button" id="bChapNext" class="stepbtn" aria-label="Próximo capítulo"><svg class="ico"><use href="#i-next"/></svg></button>
+          </div>
+          <div class="qbody" id="bBody"><div id="bVerses" class="vlist" role="group" aria-label="Versículos do capítulo"></div></div>
+          <div id="bResults" class="results" hidden></div>
+          <div id="bVers2" class="cmprow" role="group" aria-label="Segunda versão para comparar" hidden></div>
+          <div class="qfoot">
+            <button type="button" id="bAdd"><svg class="ico"><use href="#i-plus"/></svg>Adicionar ao roteiro</button>
+            <button type="button" id="bCmp" aria-pressed="false" title="Mostrar duas versões juntas"><svg class="ico"><use href="#i-book"/></svg>Comparar</button>
+          </div>
+          <div id="bPicker" class="picker" role="dialog" aria-label="Escolher livro e capítulo" hidden>
+            <div class="picker-head">
+              <label class="qfield compact"><svg class="ico" aria-hidden="true"><use href="#i-search"/></svg><input id="bPickQ" type="text" aria-label="Buscar livro" placeholder="Buscar livro (ex.: sal, 1 co)" autocomplete="off" spellcheck="false"></label>
+              <button type="button" id="bPickClose" class="ghost icon" aria-label="Fechar seletor"><svg class="ico"><use href="#i-x"/></svg></button>
+            </div>
+            <div id="bBooks" class="books" role="group" aria-label="Livros"></div>
+            <h4 class="picker-sub">Capítulos de <span id="bPickBook"></span></h4>
+            <div id="bPickChaps" class="chapgrid" role="group" aria-label="Capítulos do livro"></div>
+          </div>
+        </div>
 
-<section id="voicePanel" class="voice" aria-label="Assistente de voz" data-state="off" hidden>
+        <div class="pane" id="pane-harpa"></div>
+        <div class="pane" id="pane-louvores"></div>
+
+    <div class="pane" id="pane-internet">
+      <div class="toolbar">
+        <label class="field grow"><svg class="ico"><use href="#i-search"/></svg><input aria-label="Pesquisar música por título, artista ou trecho da letra" id="iQuery" placeholder="Título, artista ou trecho da letra (ex.: tu és tudo o que eu mais quero)" autocomplete="off"></label>
+        <button type="button" id="iGo" class="primary">Buscar</button>
+      </div>
+      <p class="lead" id="iLead" role="status">Digite o título, o artista ou um trecho da letra. Selecione um resultado para conferir a letra.</p>
+      <div class="internet-workspace"><div id="iList" class="tiles wide"><div class="empty"><p>Faça uma busca para ver resultados.</p></div></div>
+        <section id="iPreview" class="lyrics-preview" aria-label="Prévia do hino" hidden>
+          <header><span>Prévia do hino</span><h3></h3><small></small></header><pre></pre><div id="iAlternatives"></div>
+          <button type="button" data-send class="primary" disabled>Projetar primeira estrofe</button></section></div>
+    </div>
+        <div class="pane" id="pane-departamentos"></div>
+        <div class="pane" id="pane-parede"></div>
+        <div class="pane" id="pane-config"></div>
+      </section>
+
+      <section class="rail slides" id="sideRail" aria-label="Slides do item escolhido">
+        <div class="region-label">Slides do item</div>
+        <div class="rail-head" id="railHead"></div>
+        <div class="rail-list" id="railList"></div>
+      </section>
+    </div>
+
+    <section class="stage-col" id="stageCol" aria-label="Prévia e controles da projeção">
+      <div class="card preview-card">
+        <header class="pv-head">
+          <h2>Prévia da projeção</h2>
+          <span id="projStatus" class="pill" title="Projeção fechada" data-mode="closed" role="status"><i></i><span>Projeção fechada</span><span id="outputMode"></span></span>
+          <button type="button" id="btnProj" class="outline" aria-label="Abrir projeção"><svg class="ico"><use href="#i-monitor"/></svg><span class="btn-label">Abrir projeção</span></button>
+        </header>
+        <div class="pv-wrap" id="previewWrap">
+          <div class="stage preview" id="preview"></div>
+          <p id="previewOff" class="pv-off" hidden>Prévia oculta. Abra “Mais controles” para mostrá-la.</p>
+          <span id="onAir" class="onair" hidden></span>
+          <button type="button" id="expandPreview" class="pv-expand" aria-label="Ampliar prévia" title="Ampliar prévia"><svg class="ico"><use href="#i-expand"/></svg></button>
+        </div>
+        <div class="pv-bar">
+          <div class="pv-controls">
+            <button type="button" id="cPrev" class="round" aria-label="Anterior" title="Anterior (←)"><svg class="ico"><use href="#i-prev"/></svg></button>
+            <button type="button" id="cProject" class="project" title="Projetar a seleção preparada (Enter)"><svg class="ico"><use href="#i-play"/></svg><span>Projetar</span><kbd aria-label="Enter">↵</kbd></button>
+            <button type="button" id="cNext" class="round" aria-label="Próximo" title="Próximo (→)"><svg class="ico"><use href="#i-next"/></svg></button>
+            <span class="sep" aria-hidden="true"></span>
+            <button type="button" id="cClear" class="tool" aria-label="Voltar à logo (Esc)" title="Voltar à logo ou papel de parede (Esc)"><svg class="ico"><use href="#i-logo"/></svg></button>
+            <button type="button" id="cBlack" class="tool" aria-label="Tela preta (B)" title="Tela preta (B)" aria-pressed="false"><svg class="ico"><use href="#i-screen-off"/></svg></button>
+            <button type="button" id="btnMore" class="tool" aria-label="Mais controles" title="Mais controles" aria-haspopup="true" aria-expanded="false" aria-controls="moreMenu"><svg class="ico"><use href="#i-more"/></svg></button>
+          </div>
+          <div class="more" id="moreMenu" role="group" aria-label="Mais controles" hidden>
+            <button type="button" id="cWhite" aria-pressed="false">Tela branca <kbd>W</kbd></button>
+            <button type="button" id="togglePreview" aria-controls="preview" aria-expanded="true">Ocultar prévia</button>
+            <div class="idlecard">
+              <svg class="ico"><use href="#i-image"/></svg>
+              <span id="idleName" class="idle-name">Nenhum definido</span>
+              <button type="button" id="idlePick" title="Escolher logo / papel de parede (ESC)"><svg class="ico"><use href="#i-upload"/></svg>Logo</button>
+              <button type="button" id="idleGo" title="Mostrar o papel de parede agora" aria-label="Mostrar o papel de parede agora"><svg class="ico"><use href="#i-eye"/></svg></button>
+            </div>
+          </div>
+        </div>
+      <div class="autocard" id="autoCard" hidden>
+        <div class="auto-row">
+          <button type="button" id="autoBtn" class="primary" title="Projeção automática (tecla A)"><svg class="ico"><use href="#i-play"/></svg>Automático</button>
+          <div class="seg" id="autoMode">
+            <button type="button" data-m="time" class="on" title="Intervalo fixo por slide"><svg class="ico"><use href="#i-clock"/></svg></button>
+            <button type="button" data-m="voice" title="Acompanhar a voz pelo microfone (experimental)"><svg class="ico"><use href="#i-mic"/></svg></button>
+          </div>
+          <div class="stepper" title="Ritmo do automático (teclas + e −)">
+            <button type="button" id="autoSlow" aria-label="Mais lento"><svg class="ico"><use href="#i-minus"/></svg></button>
+            <span id="autoSpeed">100%</span>
+            <button type="button" id="autoFast" aria-label="Mais rápido"><svg class="ico"><use href="#i-plus"/></svg></button>
+          </div>
+        </div>
+        <div class="tempo-presets" id="autoTempo" role="group" aria-label="Ritmo dos hinos">
+          <button data-speed="80">Devagar</button><button data-speed="100">Normal</button><button data-speed="130">Acelerado</button></div>
+        <div class="auto-bar"><i id="autoBar"></i></div>
+        <div class="auto-status" id="autoStatus">Escolha um hino da Harpa ou um louvor da internet</div>
+      </div>
+      </div>
+      <div class="bottom-slot">
+        <div class="bottom-cards">
+          <section class="card fundos" aria-labelledby="fundosTitle">
+            <h2 id="fundosTitle"><svg class="ico"><use href="#i-image"/></svg>Fundos recentes</h2>
+            <div id="recentWalls" class="recent" role="group" aria-label="Fundos recentes"></div>
+          </section>
+          <section class="card roteiro" aria-labelledby="roteiroTitle">
+            <header><h2 id="roteiroTitle"><svg class="ico"><use href="#i-clipboard"/></svg>Roteiro</h2>
+              <button type="button" id="roteiroAdd" class="round small" aria-label="Adicionar ao roteiro" title="Adicionar o item preparado ao roteiro"><svg class="ico"><use href="#i-plus"/></svg></button></header>
+            <div id="roteiroList" class="rlist"></div>
+          </section>
+        </div>
+        <section id="voicePanel" class="voice" aria-label="Assistente de voz" data-state="off" hidden>
   <div class="voice-row">
     <div id="vState" class="vstate" data-state="off" role="status" aria-live="polite"><svg id="vStateIcon" class="ico" aria-hidden="true"><use href="#i-mic-off"/></svg><b id="vStateText">Desligado</b><span id="vStateDetail"></span></div>
     <label class="vfield">Modo de escuta
@@ -145,112 +300,10 @@
     <small>Enter confirma · Esc cancela</small>
   </div>
 </section>
-
-<main class="app-main">
-  <div id="railBackdrop" class="rail-backdrop" hidden></div>
-  <aside class="rail" id="sideRail">
-    <div class="rail-mobile-bar mobile-only">
-      <strong>Painel de Projeção</strong>
-      <button type="button" id="btnRailClose" class="ghost icon" aria-label="Fechar painel"><svg class="ico"><use href="#i-x"/></svg></button>
-    </div>
-    <div class="region-label">Em preparação</div>
-    <div class="rail-head" id="railHead"></div>
-    <div class="rail-list" id="railList"></div>
-    <div class="rail-foot">
-      <div class="output-head"><strong>Saída de projeção</strong><span id="outputMode">Em espera</span><button type="button" id="togglePreview" aria-controls="preview" aria-expanded="true">Ocultar prévia</button></div>
-      <div class="stage preview" id="preview"></div>
-      <div id="nowLabel" class="now">Papel de parede</div>
-      <div class="ctrl2">
-        <button type="button" id="cPrev"><svg class="ico"><use href="#i-prev"/></svg>Anterior</button>
-        <button type="button" id="cNext" class="primary">Próximo<svg class="ico"><use href="#i-next"/></svg></button>
       </div>
-      <div class="ctrl3">
-        <button type="button" id="cBlack">Preto <kbd>B</kbd></button>
-        <button type="button" id="cWhite">Branco <kbd>W</kbd></button>
-        <button type="button" id="cClear" title="Volta ao papel de parede (logo)">Parede <kbd>ESC</kbd></button>
-      </div>
-      <div class="autocard" id="autoCard" hidden>
-        <div class="auto-row">
-          <button type="button" id="autoBtn" class="primary" title="Projeção automática (tecla A)"><svg class="ico"><use href="#i-play"/></svg>Automático</button>
-          <div class="seg" id="autoMode">
-            <button type="button" data-m="time" class="on" title="Intervalo fixo por slide"><svg class="ico"><use href="#i-clock"/></svg></button>
-            <button type="button" data-m="voice" title="Acompanhar a voz pelo microfone (experimental)"><svg class="ico"><use href="#i-mic"/></svg></button>
-          </div>
-          <div class="stepper" title="Ritmo do automático (teclas + e −)">
-            <button type="button" id="autoSlow" aria-label="Mais lento"><svg class="ico"><use href="#i-minus"/></svg></button>
-            <span id="autoSpeed">100%</span>
-            <button type="button" id="autoFast" aria-label="Mais rápido"><svg class="ico"><use href="#i-plus"/></svg></button>
-          </div>
-        </div>
-        <div class="tempo-presets" id="autoTempo" role="group" aria-label="Ritmo dos hinos">
-          <button data-speed="80">Devagar</button><button data-speed="100">Normal</button><button data-speed="130">Acelerado</button></div>
-        <div class="auto-bar"><i id="autoBar"></i></div>
-        <div class="auto-status" id="autoStatus">Escolha um hino da Harpa ou um louvor da internet</div>
-      </div>
-      <div class="idlecard">
-        <svg class="ico"><use href="#i-image"/></svg>
-        <span id="idleName" class="idle-name">Nenhum definido</span>
-        <button type="button" id="idlePick" title="Escolher logo / papel de parede (ESC)"><svg class="ico"><use href="#i-upload"/></svg>Logo</button>
-        <button type="button" id="idleGo" title="Mostrar o papel de parede agora"><svg class="ico"><use href="#i-eye"/></svg></button>
-      </div>
-    </div>
-  </aside>
-
-  <section class="panes">
-    <div class="pane active" id="pane-biblia">
-      <header class="workspace-head"><h1>Bíblia</h1><span id="bStatus" role="status"></span></header>
-      <div class="toolbar bible-toolbar">
-        <button type="button" id="bQuickOpen" class="primary" title="Pesquisa rápida de versículos (digite na tela ou F2)">
-          <svg class="ico"><use href="#i-zap"/></svg>Pesquisa rápida <kbd>F2</kbd>
-        </button>
-        <label class="field grow"><svg class="ico"><use href="#i-next"/></svg><input aria-label="Ir para referência" id="bRef" placeholder="Ir para… (ex.: jo 3:16 · sl 23 · 1co 13:4-7) e Enter" autocomplete="off"></label>
-        <label class="field grow"><svg class="ico"><use href="#i-search"/></svg><input aria-label="Buscar palavra na Bíblia" id="bSearch" placeholder="Buscar palavra ou frase" autocomplete="off"></label>
-        <div class="seg" id="bVers" title="Versão"></div>
-        <button type="button" id="bCmp" class="chip" title="Mostrar 2 versões lado a lado"><svg class="ico"><use href="#i-columns"/></svg>Comparar</button>
-        <div class="seg" id="bVers2" hidden></div>
-      </div>
-
-      <div class="bible-body bible-bordered" id="bBody">
-        <div class="bible-section-box bible-books-box">
-          <div class="bible-section-head">
-            <h4>Livros</h4>
-          </div>
-          <div id="bBooks" class="books"></div>
-        </div>
-        <div class="bottom">
-          <div class="col bible-section-box">
-            <h4>Capítulo</h4>
-            <div id="bChaps" class="numgrid chaps"></div>
-          </div>
-          <div class="col bible-section-box">
-            <h4>Versículo <small>(Shift + clique seleciona vários)</small></h4>
-            <div id="bVerses" class="numgrid verses"></div>
-          </div>
-        </div>
-      </div>
-      <div id="bResults" class="results bible-section-box" hidden></div>
-    </div>
-
-    <div class="pane" id="pane-harpa"></div>
-    <div class="pane" id="pane-louvores"></div>
-
-    <div class="pane" id="pane-internet">
-      <div class="toolbar">
-        <label class="field grow"><svg class="ico"><use href="#i-search"/></svg><input aria-label="Pesquisar música por título, artista ou trecho da letra" id="iQuery" placeholder="Título, artista ou trecho da letra (ex.: tu és tudo o que eu mais quero)" autocomplete="off"></label>
-        <button type="button" id="iGo" class="primary">Buscar</button>
-      </div>
-      <p class="lead" id="iLead" role="status">Digite o título, o artista ou um trecho da letra. Selecione um resultado para conferir a letra.</p>
-      <div class="internet-workspace"><div id="iList" class="tiles wide"><div class="empty"><p>Faça uma busca para ver resultados.</p></div></div>
-        <section id="iPreview" class="lyrics-preview" aria-label="Prévia do hino" hidden>
-          <header><span>Prévia do hino</span><h3></h3><small></small></header><pre></pre><div id="iAlternatives"></div>
-          <button type="button" data-send class="primary" disabled>Projetar primeira estrofe</button></section></div>
-    </div>
-
-    <div class="pane" id="pane-departamentos"></div>
-    <div class="pane" id="pane-parede"></div>
-    <div class="pane" id="pane-config"></div>
-  </section>
-</main>
+    </section>
+  </main>
+</div>
 
 <div id="modal"></div>
 <div id="toast" role="status" aria-live="polite"></div>
@@ -260,6 +313,7 @@
 <script src="js/storage.js"></script>
 <script src="js/catalog.js"></script>
 <script src="js/desktop-link.js"></script>
+<script src="dados/fundos.js"></script>
 <script src="js/render.js"></script>
 <script src="js/projection.js"></script>
 <script src="js/library.js"></script>
@@ -277,6 +331,7 @@
 <script src="js/wallpaper.js"></script>
 <script src="js/repertoire.js"></script>
 <script src="js/departamentos.js"></script>
+<script src="js/layout.js"></script>
 <script src="js/app.js"></script>
 <script src="js/offline.js"></script>
 </body>

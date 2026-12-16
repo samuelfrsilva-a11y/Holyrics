@@ -110,13 +110,11 @@
       m.innerHTML = `<div class="box" role="dialog" aria-modal="true" aria-label="Janela do operador" tabindex="-1">${html}</div>`;
       m.classList.add('on');
       m.onmousedown = (e) => { if (e.target === m) H.modal.close(); };
-      document.querySelector('.app-main').inert = true;
-      document.querySelector('.top').inert = true;
-      document.querySelector('#tabs').inert = true;
+      document.querySelector('#app').inert = true;
       m.firstChild.focus();
       return m.firstChild;
     },
-    close() { const m = H.$('#modal'); m.classList.remove('on'); m.innerHTML = ''; document.querySelectorAll('.app-main,.top,#tabs').forEach(el => { el.inert = false; }); m.returnFocus?.focus?.({preventScroll:true}); },
+    close() { const m = H.$('#modal'); m.classList.remove('on'); m.innerHTML = ''; document.querySelector('#app').inert = false; m.returnFocus?.focus?.({preventScroll:true}); },
     isOpen() { return H.$('#modal').classList.contains('on'); },
   };
 

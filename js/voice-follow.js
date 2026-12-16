@@ -8,7 +8,7 @@
   // Palavras que o reconhecedor escreve diferente do versículo mas soam igual ("sinhor", "coraçao").
   const sound = (w) => w.replace(/ss|sc|xc/g, 's').replace(/ch/g, 'x').replace(/lh/g, 'li').replace(/nh/g, 'ni').replace(/qu/g, 'k')
     .replace(/c(?=[ei])/g, 's').replace(/ge|gi/g, (m) => 'j' + m[1]).replace(/[cç]/g, 'k').replace(/^h/, '').replace(/[zx]/g, 's')
-    .replace(/y/g, 'i').replace(/w/g, 'u').replace(/[mn](?=)/g, '').replace(/(.)+/g, '$1').replace(/[eo](?=)/g, (m) => (m === 'e' ? 'i' : 'u'));
+    .replace(/y/g, 'i').replace(/w/g, 'u').replace(/[mn](?=\b)/g, '').replace(/(.)\1+/g, '$1').replace(/[eo](?=\b)/g, (m) => (m === 'e' ? 'i' : 'u'));
   const near = (a, b) => a === b
     || (Math.min(a.length, b.length) >= 5 && Math.abs(a.length - b.length) <= 1 && distance(a, b) <= 1)
     || (Math.min(a.length, b.length) >= 4 && sound(a) === sound(b))

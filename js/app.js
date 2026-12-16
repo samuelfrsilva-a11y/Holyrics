@@ -2,21 +2,6 @@
 (function () {
   const H = window.H;
 
-  // ---------- Painel lateral (mobile) ----------
-  const rail = H.$('#sideRail');
-  const railBackdrop = H.$('#railBackdrop');
-  const btnRailToggle = H.$('#btnRailToggle');
-  const btnRailClose = H.$('#btnRailClose');
-
-  function setRailOpen(open) {
-    if (!rail) return;
-    rail.classList.toggle('open', !!open);
-    if (railBackdrop) railBackdrop.hidden = !open;
-  }
-  if (btnRailToggle) btnRailToggle.onclick = () => setRailOpen(!rail.classList.contains('open'));
-  if (btnRailClose) btnRailClose.onclick = () => setRailOpen(false);
-  if (railBackdrop) railBackdrop.onclick = () => setRailOpen(false);
-
   // ---------- Abas ----------
   function tab(name) {
     H.$$('#tabs button').forEach(b => {
@@ -25,7 +10,9 @@
       else b.removeAttribute('aria-current');
     });
     H.$$('.pane').forEach((p) => p.classList.toggle('active', p.id === 'pane-' + name));
-    setRailOpen(false);
+    document.body.dataset.tab = name;
+    H.layout.closeMenu();
+    H.layout.setView('read');
     H.emit('tab', name);
   }
   H.tab = tab;
@@ -72,13 +59,18 @@
         return;
       }
       if (H.modal.isOpen()) { H.modal.close(); return; }
-      if (rail && rail.classList.contains('open')) { setRailOpen(false); return; }
+      if (H.bible && H.bible.pickerOpen && H.bible.pickerOpen()) { H.bible.closePicker(); return; }
+      if (H.layout.closeMore()) return;
+      if (H.$('#side').classList.contains('open')) { H.layout.closeMenu(); return; }
       H.clear(); // ESC: sai do hino/versículo e volta ao papel de parede
       H.toast('Voltou ao papel de parede');
       return;
     }
     if (typing || H.modal.isOpen()) return;
     if (H.bible && typeof H.bible.isQuickOpen === 'function' && H.bible.isQuickOpen()) return;
+    // Enter projeta o que está preparado, só quando nenhum controle tem o foco (o botão já trata o próprio Enter).
+    // Sem nada preparado, o Enter não faz nada (não reprojeta o slide atual nem cancela uma proposta de voz).
+    if (e.key === 'Enter' && !e.repeat && tg === document.body && !e.ctrlKey && !e.metaKey && !e.altKey && (H.rail.staged() || H.preview.wall)) { e.preventDefault(); H.commit(); return; }
     if (e.key === '?') { help(); return; }
     if (['ArrowRight', 'ArrowLeft', 'PageDown', 'PageUp', 'b', 'B', 'w', 'W', 'a', 'A', '+', '=', '-', '_'].includes(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey) {
       e.preventDefault();
@@ -114,7 +106,7 @@
       <kbd>F</kbd><span>Tela cheia na janela de projeção (ou clique duas vezes nela). Com o projetor em Estender, o primeiro clique no painel já põe a projeção em tela cheia.</span>
       <kbd>Ctrl + K</kbd><span>Busca rápida (Bíblia, Harpa, Louvores)</span>
       <kbd>↑ ↓ ← →</kbd><span>Na pesquisa bíblica, alternam entre livro, capítulo e versículo. ↑ e ← voltam; ↓ e → avançam.</span>
-      <kbd>Enter</kbd><span>Pesquisa rápida da Bíblia: no versículo, o primeiro Enter prepara e o segundo projeta</span>
+      <kbd>Enter</kbd><span>Projeta o que está preparado na prévia. No campo da Bíblia, o primeiro Enter prepara a referência e o segundo projeta; na pesquisa rápida (F2), o mesmo.</span>
       <kbd>Shift + clique</kbd><span>Na Bíblia, estende a seleção a um intervalo de versículos.</span>
       <kbd>2 cliques</kbd><span>Em hino, louvor ou versículo: o primeiro seleciona, o segundo projeta</span>
       <kbd>Enter / Esc</kbd><span>Assistente de voz: com a proposta em foco, Enter projeta e Esc cancela</span>
@@ -179,6 +171,9 @@
         <p class="lead">Escolha a edição correspondente ao arquivo. Importe uma Bíblia em JSON com 66 livros e seus capítulos.</p>
         <div class="restore-row"><select id="edition" aria-label="Edição bíblica"><option value="acf">ACF</option><option value="aa">AA</option><option value="nvi">NVI</option></select>
         <button id="importEdition">Importar Bíblia</button></div></section>
+      <section class="card"><h3>Painel</h3>
+        <label class="ck"><input type="checkbox" id="cLite"> Modo leve: sem desfoque e com superfícies opacas</label>
+        <small>Use em computadores com pouca memória ou quando a interface ficar lenta. Em máquinas simples ele já inicia ligado.</small></section>
       <section class="card" id="autoSettings"></section>
       <section class="card" id="voiceSettings"></section></div>`;
     H.$('#cFont').value = s.font; H.$('#cAlign').value = s.align;
@@ -193,6 +188,8 @@
       H.send();
     };
     H.$$('#cFont,#cSize,#cColor,#cAlign,#cShadow,#cUpper,#cFade,#cRef,#cCoro').forEach((i) => { i.oninput = upd; i.onchange = upd; });
+    H.$('#cLite').checked = H.layout.lite.on;
+    H.$('#cLite').onchange = (e) => H.layout.setLite(e.target.checked);
     H.$('#cTest').onclick = () => H.project({ label: 'Teste', blocks: [{ text: 'Senhor, tu és a minha luz\ne a minha salvação', ref: 'Texto de teste' }] });
     H.$('#cReset').onclick = () => { H.state.style = { ...H.DEFAULT_STYLE }; H.ls.set('style', H.state.style); settings(); H.send(); };
     H.$('#importEdition').onclick = () => {
@@ -223,6 +220,7 @@
       H.toast('Falha em ' + label + '. ' + error.message);
     });
   }
+  H.layout.init();
   H.auto.init();
   H.voice.init();
   settings();

@@ -650,6 +650,7 @@ class VoiceFlowTest(VoiceCase):
         self.utter('Lucas doze versículo cinquenta')
         self.expect_proposal('Lucas 12:50')
         # Trocar a edição é uma ação do operador: a proposta pendente deixa de valer.
+        self.page.click('#bVerBtn')
         self.page.click('#bVers [data-v="nvi"]')
         expect(self.page.locator('#bStatus')).to_contain_text('NVI ·')  # edição carregada
         expect(self.page.locator('#vProposal')).to_be_hidden()
@@ -1103,6 +1104,15 @@ class PanelTest(VoiceCase):
                 self.assertTrue(self.page.evaluate('s => document.activeElement === document.querySelector(s)', selector))
         for selector in ['#btnVoice', '#vToggle', '#vPause', '#vProposal', '#vMode', '#vDevice']:
             self.assertTrue(self.page.evaluate('s => !!document.querySelector(s).getAttribute("aria-label") || !!document.querySelector(s).textContent.trim() || !!document.querySelector("label[for=" + (document.querySelector(s).id || "x") + "]") || document.querySelector(s).closest("label") !== null', selector), selector)
+
+
+class SourceIntegrityTest(unittest.TestCase):
+    def test_web_sources_have_no_stray_control_characters(self):
+        """Escapes de regex (barra-b, barra-1) já viraram bytes de controle ao passar por um shell."""
+        allowed = {9, 10, 13}
+        for path in [*ROOT.glob('js/*.js'), *ROOT.glob('css/*.css'), ROOT / 'index.html', ROOT / 'projetor.html']:
+            stray = {ord(c) for c in path.read_text('utf-8') if ord(c) < 32 and ord(c) not in allowed}
+            self.assertFalse(stray, f'{path.name}: {sorted(map(hex, stray))}')
 
 
 class ReleaseTest(unittest.TestCase):

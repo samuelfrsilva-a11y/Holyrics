@@ -50,6 +50,9 @@
       if (c) c.scrollIntoView({ block: 'nearest' });
     };
     const fire = () => { if (o.onGo) o.onGo(sel[0], sel[1]); };
+    // A prévia mostra o que o próximo "Projetar" enviaria: a seleção pendente ou o primeiro slide do item.
+    const touch = () => H.emit('preview');
+    const chosen = () => (sel[0] === sel[1] || !o.range ? slides[sel[0]] : o.range(sel[0], sel[1]));
 
     const extraActions = new Map();
     const api = {
@@ -70,6 +73,27 @@
         list.scrollTop = 0;
         api.durations();
         H.emit('rail');
+        touch();
+      },
+      hasPending: () => pending,
+      // Slide que o "Projetar" enviaria agora, ou null quando a saída já mostra a seleção.
+      staged() {
+        if (!slides.length) return null;
+        if (pending) return chosen() || null;
+        // Na Bíblia, abrir um capítulo não escolhe versículo: só a seleção explícita vira prévia.
+        return idx < 0 && o.id !== 'bible' ? slides[0] : null;
+      },
+      // Mesmo comportamento do botão Projetar do cabeçalho: devolve false se não há item preparado.
+      project() {
+        if (!slides.length || (idx < 0 && !pending && o.id === 'bible')) return false;
+        if (pending) api.step(1); else api.go(idx < 0 ? 0 : idx);
+        return true;
+      },
+      runAction(name) {
+        const action = extraActions.get(name);
+        if (!action || !slides.length || !action.available(o)) return false;
+        action.run(o);
+        return true;
       },
       // Dados do item atual (usados pela projeção automática). uid muda a cada show().
       meta() { return { uid: panelId + ':' + uid, id: o.id, kind: o.kind || 'song', source: o.source || String(o.id || '').split(':')[0], title: o.title || '', slides, count: slides.length, idx, end: sel[1] }; },
@@ -99,7 +123,7 @@
       },
       mark(a, b = a) { idx = a; sel = [a, b]; paint(); },
       // Seleciona sem projetar: o próximo "Próximo" ou "Projetar" mostra a seleção.
-      arm(a, b = a) { a = clamp(a); b = clamp(b); idx = a; sel = [a, b]; pending = true; paint(); },
+      arm(a, b = a) { a = clamp(a); b = clamp(b); idx = a; sel = [a, b]; pending = true; paint(); touch(); },
       step(d) {
         if (!slides.length) return;
         if (pending) { if (sel[0] === sel[1]) api.go(sel[0]); else api.goRange(sel[0], sel[1]); return; }
@@ -111,7 +135,7 @@
         o = {}; slides = []; idx = -1; sel = [-1, -1]; uid++; pending = false;
         head.innerHTML = '<div class="rail-title">Slides</div><div class="rail-sub">Versículos e estrofes do item escolhido</div>';
         list.innerHTML = `<div class="empty">${H.ico('book')}<p>Escolha um versículo, hino ou louvor.</p></div>`;
-        if (H.emit) H.emit('rail');
+        if (H.emit) { H.emit('rail'); touch(); }
       },
     };
 
@@ -125,7 +149,7 @@
     };
     head.onclick = (e) => {
       const b = e.target.closest('button'); if (!b) return;
-      if (b.dataset.a === 'proj') { if (pending) api.step(1); else api.go(idx < 0 ? 0 : idx); }
+      if (b.dataset.a === 'proj') api.project();
       else if (extraActions.has(b.dataset.a)) extraActions.get(b.dataset.a).run(o);
       else if (o.onAction) o.onAction(b.dataset.a);
     };

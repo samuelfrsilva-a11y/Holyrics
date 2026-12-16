@@ -12,7 +12,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
 ASSETS = ["index.html", "projetor.html", "config.js", "style.css", "departamentos.css",
-          "dados/harpa.js", "dados/harpa-modelo.json"]
+          "dados/harpa.js", "dados/harpa-modelo.json", "dados/fundos.js"]
 ASSETS += sorted(p.relative_to(ROOT).as_posix() for pattern in ("js/*.js", "css/*.css")
                  for p in ROOT.glob(pattern))
 
