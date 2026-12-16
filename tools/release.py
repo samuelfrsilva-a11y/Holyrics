@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import subprocess
+import sys
 import re
 import tempfile
 from pathlib import Path
@@ -11,6 +12,8 @@ from shutil import copy2
 from zipfile import ZIP_DEFLATED, ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tools"))
+from ico_para_syso import converter
 ASSETS = ["index.html", "projetor.html", "config.js", "style.css", "departamentos.css",
           "dados/harpa.js", "dados/harpa-modelo.json", "dados/fundos.js"]
 ASSETS += sorted(p.relative_to(ROOT).as_posix() for pattern in ("js/*.js", "css/*.css")
@@ -57,11 +60,17 @@ def package(out, distribution, windows):
         (stage / "sw.js").write_text(worker(stage), encoding="utf8")
         if windows:
             port = "17359" if distribution else "17358"
-            subprocess.run(["go", "build", "-trimpath", "-buildvcs=false", "-ldflags",
-                            "-s -w -X main.port=" + port, "-o", str(stage / "Abrir-AD-Kasper.exe"),
-                            str(ROOT / "tools/launcher.go"), str(ROOT / "tools/desktop_windows.go")],
-                           env={**os.environ, "GOOS":"windows", "GOARCH":"amd64", "CGO_ENABLED":"0"},
-                           check=True)
+            # O Go só embute o ícone (.syso) ao compilar um diretório com go.mod.
+            with tempfile.TemporaryDirectory() as build:
+                build = Path(build)
+                for name in ("launcher.go", "desktop_windows.go"):
+                    copy2(ROOT / "tools" / name, build / name)
+                (build / "go.mod").write_text("module launcher\n\ngo 1.21\n", encoding="utf8")
+                converter(ROOT / "tools/ad-kasper.ico", build / "rsrc_windows_amd64.syso")
+                subprocess.run(["go", "build", "-trimpath", "-buildvcs=false", "-ldflags",
+                                "-s -w -X main.port=" + port, "-o", str(stage / "Abrir-AD-Kasper.exe"), "."],
+                               env={**os.environ, "GOOS":"windows", "GOARCH":"amd64", "CGO_ENABLED":"0"},
+                               cwd=build, check=True)
         suffix = "Distribuicao" if distribution else "Igreja"
         with ZipFile(out / f"AD-Kasper-11-{suffix}.zip", "w", ZIP_DEFLATED) as archive:
             for p in sorted(stage.rglob("*")):
