@@ -590,6 +590,18 @@
       if (!S.data || !S.sel.length || H.rail.meta().id !== 'bible' || H.live?.uid !== H.rail.meta().uid) return null;
       return { bi: S.bi, ci: S.ci, last: S.sel[1], verses: verses().slice(), version: S.ver };
     },
+    // O capítulo aberto em cada edição já carregada, para descobrir qual delas o orador está lendo.
+    editions() {
+      if (!S.data || S.bi == null) return [];
+      return VERS.filter(([key]) => cache[key]).map(([key]) => ({ version: key, verses: cache[key][S.bi]?.chapters[S.ci] || [] }));
+    },
+    // Carrega todas as edições em segundo plano: a troca durante a leitura não pode esperar download.
+    preloadEditions() { VERS.forEach(([key]) => load(key).catch(() => {})); },
+    // Troca a edição ativa mantendo o que está no telão; usada quando a leitura revela outra edição.
+    useEdition(key) {
+      if (key === S.ver || !VERS.some(([v]) => v === key)) return Promise.resolve();
+      return changeVersions(() => { S.ver = key; if (S.ver2 === S.ver) S.ver2 = VERS.find((v) => v[0] !== S.ver)[0]; H.ls.set('bver', S.ver); });
+    },
     // Em quantos versículos da edição ativa a frase (já normalizada) aparece, fora do capítulo aberto?
     countElsewhere(phrase) {
       if (!S.data) return 0;

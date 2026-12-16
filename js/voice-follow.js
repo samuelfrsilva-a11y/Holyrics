@@ -52,9 +52,25 @@
     return false;
   };
 
-  // api: { snapshot() → {last, verses[]} | null, advance(index), countElsewhere(frase), onChange(state, reason) }
+  // Maior trecho seguido de palavras idênticas: o que separa uma edição da outra são as palavras que
+  // mudam, e o reconhecimento aproximado de longestRun apagaria justamente essa diferença.
+  function exactRun(heard, verse) {
+    let best = 0;
+    for (let i = 0; i < heard.length; i++) {
+      for (let j = 0; j < verse.length; j++) {
+        let len = 0;
+        while (i + len < heard.length && j + len < verse.length && heard[i + len] === verse[j + len]) len++;
+        if (len > best) best = len;
+      }
+    }
+    return best;
+  }
+  const EDITION_MIN = 4, EDITION_LEAD = 2;
+
+  // api: { snapshot() → {last, verses[], version} | null, advance(index), countElsewhere(frase), onChange(state, reason),
+  //        editions() → [{version, verses[]}], switchEdition(version) → Promise, onEdition(from, to) }
   H.readAlong = (api) => {
-    let on = false, state = 'idle', reason = '', finals = [], interim = [], seenAt = -1, evidenceAt = -1, misses = 0, quiet = null;
+    let on = false, state = 'idle', reason = '', finals = [], interim = [], seenAt = -1, evidenceAt = -1, misses = 0, quiet = null, switching = false;
 
     const change = (next, why = '') => {
       if (state === next && reason === why) return;
@@ -70,6 +86,32 @@
     const need = (verse) => Math.min(3, verse.length);
     // Cada versículo concluído ensina ao perfil ativo como esta voz é reconhecida.
     const learn = (heard, verse) => { if (api.learn && verse.length) api.learn(heard, verse, near); };
+
+    // Se o que se ouve bate melhor com outra edição (no versículo atual ou nos dois seguintes), troca já.
+    function detectEdition(snap, isFinal, tokens) {
+      if (!api.editions || switching) return switching;
+      const heard = hay();
+      let active = 0, winner = null;
+      const scores = api.editions().map((edition) => {
+        const score = Math.max(0, ...[0, 1, 2].map((k) => exactRun(heard, words(edition.verses[snap.last + k] || ''))));
+        if (edition.version === snap.version) active = score;
+        return { version: edition.version, score };
+      });
+      for (const item of scores) if (item.version !== snap.version && item.score >= EDITION_MIN && (!winner || item.score > winner.score)) winner = item;
+      if (!winner || winner.score < active + EDITION_LEAD) return false;
+      switching = true;
+      Promise.resolve(api.switchEdition(winner.version)).catch(() => {}).then(() => {
+        switching = false;
+        if (api.onEdition) api.onEdition(snap.version, winner.version);
+        const again = on && api.snapshot();
+        if (again) {
+          seenAt = again.last;
+          if (state === 'paused' && reason === 'not-live') change('following'); // a fala durante a troca viu o telão em transição
+          evaluate(again, isFinal, tokens);
+        }
+      });
+      return true;
+    }
 
     function evaluate(snap, isFinal, tokens) {
       const current = words(snap.verses[snap.last] || '');
@@ -135,6 +177,7 @@
         if (seenAt !== snap.last) { clearWindow(); seenAt = snap.last; if (state === 'paused' && reason === 'not-live') change('following'); }
         if (event.type === 'final') { finals.push(...tokens); interim = []; } else interim = tokens;
         if (finals.length > 100) finals = finals.slice(-100);
+        if (detectEdition(snap, event.type === 'final', tokens)) return; // reavalia quando a troca terminar
         evaluate(snap, event.type === 'final', tokens);
       },
     };

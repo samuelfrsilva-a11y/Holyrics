@@ -80,6 +80,11 @@ def verse_words(v, count=len(WORDS)):
     return ' '.join(f'{w}{tag(v)}' for w in WORDS[:count])
 
 
+def nvi_words(v):
+    """O versículo como a NVI o escreve no teste: três palavras trocadas em relação à ACF."""
+    return ' '.join(f'{w}{tag(v)}' if i % 3 else f'nvi{w}{tag(v)}' for i, w in enumerate(WORDS))
+
+
 def rich_edition(name, overrides=None):
     """Bíblia de teste com Lucas 12 (59 versículos; 40 na NVI), João 3, 1 Coríntios 13 e Salmos 23."""
     overrides = overrides or {}
@@ -92,7 +97,7 @@ def rich_edition(name, overrides=None):
                 count = 40
             verses = []
             for v in range(1, count + 1):
-                text = overrides.get((b, c, v))
+                text = overrides.get((name, b, c, v), overrides.get((b, c, v)))
                 if text is None:
                     text = verse_words(v) if (b, c) == (41, 12) else f'{name} livro {b + 1} capítulo {c} verso {v}'
                 verses.append(text)
@@ -1238,6 +1243,34 @@ class ReaderToleranceTest(VoiceCase):
         self.assertEqual(self.shown(), 'Lucas 12:6')
         self.say(' '.join(words), final=False)  # ainda é resultado parcial: sem esperar o final da frase
         expect(self.screen.locator('.ref')).to_contain_text('Lucas 12:7 – ACF')
+
+
+class EditionDetectionTest(VoiceCase):
+    """O orador pode ler de outra edição: o telão troca para ela assim que as palavras diferentes são ouvidas."""
+
+    OVERRIDES = {('nvi', 41, 12, v): nvi_words(v) for v in (6, 7)}
+
+    def test_reading_another_edition_switches_to_it_immediately(self):
+        self.listen('sermon', auto=True)
+        self.utter('Lucas doze versículo seis')
+        self.expect_shown('Lucas 12:6 – ACF')
+        self.page.evaluate("H.bible.prepare('nvi')")
+        self.say(' '.join(nvi_words(6).split()[:6]), final=False)  # ainda é resultado parcial
+        expect(self.screen.locator('.ref')).to_contain_text('Lucas 12:6 – NVI')
+        self.assertEqual(self.page.evaluate("H.bible.current().version"), 'nvi')
+        expect(self.page.locator('#vNote')).to_contain_text('NVI')
+        # E a leitura continua sendo acompanhada na edição nova.
+        self.say(nvi_words(7), final=False)
+        expect(self.screen.locator('.ref')).to_contain_text('Lucas 12:7 – NVI')
+
+    def test_reading_the_active_edition_never_switches(self):
+        self.listen('sermon', auto=True)
+        self.utter('Lucas doze versículo seis')
+        self.expect_shown('Lucas 12:6 – ACF')
+        self.page.evaluate("H.bible.prepare('nvi')")
+        self.say(verse_words(6), final=False)
+        expect(self.screen.locator('.ref')).to_contain_text('Lucas 12:7 – ACF')
+        self.assertEqual(self.page.evaluate("H.bible.current().version"), 'acf')
 
 
 class VoiceProfileTest(VoiceCase):

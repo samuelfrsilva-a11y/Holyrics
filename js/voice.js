@@ -175,7 +175,7 @@
     remember(plan.label, mode === 'project' ? 'projetado' : 'preparado');
     // Versículo no telão: a leitura passa a ser acompanhada, a menos que o operador tenha desligado.
     if (mode === 'project' && plan.key.startsWith('bible:') && S.listening && !S.paused && S.mode !== 'harpa' && !S.readAlong && !S.readOptOut && H.bible.reading()) {
-      S.readAlong = true; reader.start();
+      S.readAlong = true; H.bible.preloadEditions(); reader.start();
     }
     S.note = closed ? 'A projeção está fechada: o item foi preparado. Use “Abrir projeção” e depois Projetar.' : '';
     render();
@@ -287,6 +287,9 @@
     snapshot: () => H.bible.reading(),
     countElsewhere: (phrase) => H.bible.countElsewhere(phrase),
     learn: (heard, verse, same) => H.voiceProfile.learn(heard, verse, 1, same),
+    editions: () => H.bible.editions(),
+    switchEdition: (version) => inside(() => H.bible.useEdition(version)),
+    onEdition: (from, to) => { S.note = `Edição trocada de ${from.toUpperCase()} para ${to.toUpperCase()}: é a que está sendo lida.`; render(); },
     onChange: (state, reason) => { S.reading = { state, reason }; render(); },
     advance: (index) => { inside(async () => { H.rail.go(index); }); },
   });
@@ -299,7 +302,7 @@
     if (on && !S.listening) { note('Ligue a escuta antes de acompanhar a leitura.'); return false; }
     if (on && !H.bible.reading()) { note('Nenhuma leitura bíblica confirmada para acompanhar. Projete o versículo e peça de novo.'); return false; }
     S.readAlong = on;
-    if (on) reader.start(); else reader.stop();
+    if (on) { H.bible.preloadEditions(); reader.start(); } else reader.stop();
     render(); return true;
   }
   function setSingAlong(on) {
@@ -423,7 +426,7 @@
     S.paused = false; S.error = null;
     H.speech.acquire('voice');
     startMeter();
-    if (S.readAlong) reader.start();
+    if (S.readAlong) { H.bible.preloadEditions(); reader.start(); }
     if (S.singAlong) H.auto.follow(true);
     render();
   }
