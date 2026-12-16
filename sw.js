@@ -12,7 +12,7 @@ const FILES = {
   "css/voice.css": "612e87f2b188665346f7bb7db72d067c79e2a72f402062f643814955172c143f",
   "js/app.js": "4b3063393a6022a333ddff89e75953e22b0bdc3490a6ba0a502513756693266f",
   "js/auto.js": "9df2e3c5faeb6353341cb6d2dc158ad27b9ebaba24130d6373251f0e8d74580f",
-  "js/bible.js": "414d7743af0449ff2ae9b20ef0f287f4a098ec8874abef9aa0b466088379d836",
+  "js/bible.js": "7e98451d6ef34ff1c1e3b1885ff60b3a970670a017069926a12bca1863abb307",
   "js/catalog.js": "7ee4242f9962cbb8fbe2f32288b78441f46456414ec63cb1fc9dad4989ad988b",
   "js/departamentos.js": "47780f15412ad1102f2dfce2e19240fa1a65a705e0bc4b4f673aead3dc2ed9dc",
   "js/desktop-link.js": "1a774670f54358b6467fd4d1239a5702a604c83a38ca78736ab135ed0244435b",
@@ -28,14 +28,14 @@ const FILES = {
   "js/storage.js": "4d7b07fea15aa7cfe2fcaeee28d0ffa890cca8be89694fb3437c13d4a2881ecf",
   "js/voice-audio.js": "1ca1bceb9b109488f8187548ff2be1c0f71f58d05b48ea3c11ac20cbbf6809f9",
   "js/voice-follow.js": "8674cb31473ab32bf7c72293a5440cf9ba734eb02a581d155b2e926e276a3fcf",
-  "js/voice-nlu.js": "1cab2c4553cb188e398cf8a175baee075cc5e3b7aca913af985341a71e3e8634",
+  "js/voice-nlu.js": "da195d0e03525066e17d37a21b62bf8543811b0706d219116c2cc9546035e08f",
   "js/voice-profile.js": "27e98fef6fa03a534e5fcd6d127d213c915824941a15bd53cefb10a0ef91e8bd",
   "js/voice-speech.js": "92d5e8ab0e17a94ee4eed46a7b34856fd29ddd328179afe7efacb850b787628b",
-  "js/voice.js": "ae42cd464bf49d872d73198f887f65c195fbea61156dd7ae257eb93e387a8451",
+  "js/voice.js": "ce84bee5cce895cfd4160adcd6cab1c4e958bf0c3e599edd986ab68c7c202002",
   "js/wallpaper.js": "d7cb36140c4108e52ee2c15e91b147384419295abc5e70af613196aae3c72ba7"
 };
 const PREFIX = 'ad-kasper-shell:' + self.registration.scope + ':';
-const CACHE = PREFIX + 'a90b1186f2d2575bfd';
+const CACHE = PREFIX + '5d03a7261fb52543f1';
 const ROOT = self.registration.scope;
 const urls = new Map(Object.entries(FILES).map(([path, hash]) => [new URL(path, ROOT).href, hash]));
 

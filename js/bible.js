@@ -574,16 +574,16 @@
         version: S.ver, active: S.touched && H.rail.meta().id === 'bible' };
     },
     // Confere uma referência na edição ativa sem alterar seleção nem saída.
-    async validate(ref) {
+    async validate(ref, version = S.ver) {
       let data;
-      try { data = await load(S.ver); } catch (error) { return { ok: false, error: error.message }; }
+      try { data = await load(version); } catch (error) { return { ok: false, error: error.message }; }
       const chapter = data[ref.bi]?.chapters?.[ref.ch - 1];
       const label = `${BOOKS[ref.bi]?.[0] || '?'} ${ref.ch}` + (ref.v1 ? ':' + ref.v1 + (ref.v2 ? '–' + ref.v2 : '') : '');
       if (!chapter) return { ok: false, label, error: 'Capítulo inexistente' };
-      if (ref.v1 == null) return { ok: true, label, count: chapter.length, version: S.ver };
+      if (ref.v1 == null) return { ok: true, label, count: chapter.length, version };
       const end = ref.v2 ?? ref.v1;
       if (ref.v1 < 1 || end < ref.v1 || end > chapter.length) return { ok: false, label, error: 'Versículo ou intervalo inexistente', count: chapter.length };
-      return { ok: true, label, count: chapter.length, version: S.ver, text: chapter.slice(ref.v1 - 1, end).join(' ') };
+      return { ok: true, label, count: chapter.length, version, text: chapter.slice(ref.v1 - 1, end).join(' ') };
     },
     // Versículos do capítulo aberto e último versículo projetado, para acompanhar a leitura.
     reading() {

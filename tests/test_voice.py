@@ -1273,6 +1273,28 @@ class EditionDetectionTest(VoiceCase):
         self.assertEqual(self.page.evaluate("H.bible.current().version"), 'acf')
 
 
+    def test_the_spoken_edition_name_is_understood(self):
+        parse = lambda text: self.page.evaluate('(t) => H.nlu.parse(t)', text)
+        self.assertEqual(parse('Lucas doze versículo seis na NVI')['version'], 'nvi')
+        self.assertEqual(parse('Lucas doze seis na versão Almeida Corrigida Fiel')['version'], 'acf')
+        self.assertEqual(parse('mude para a nova versão internacional')['type'], 'edition')
+        self.assertEqual(parse('vamos usar a AA')['version'], 'aa')
+        self.assertEqual(parse('o aa do coro')['type'], 'none')  # sigla curta sem palavra de apoio não conta
+
+    def test_saying_the_edition_with_the_verse_projects_it_in_that_edition(self):
+        self.listen('sermon', auto=True)
+        self.utter('Agora Lucas doze versículo seis na NVI')
+        self.expect_shown('Lucas 12:6 – NVI')
+        self.assertEqual(self.page.evaluate('H.bible.current().version'), 'nvi')
+
+    def test_saying_only_the_edition_changes_it_and_keeps_the_verse(self):
+        self.listen('sermon', auto=True)
+        self.utter('Lucas doze versículo seis')
+        self.expect_shown('Lucas 12:6 – ACF')
+        self.utter('Agora vamos usar a NVI')
+        self.expect_shown('Lucas 12:6 – NVI')
+
+
 class VoiceProfileTest(VoiceCase):
     def make_profile(self, name='Irmão Teste'):
         self.page.click('#vProfNew')

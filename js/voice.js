@@ -78,21 +78,22 @@
   }
 
   // ---------- Planos: o que o comando faria, já validado ----------
-  async function bibleRef(wanted, { certain, why }) {
+  async function bibleRef(wanted, { certain, why, version }) {
     // Só livro e capítulo: começa pelo versículo 1.
     const ref = wanted.v1 == null ? { ...wanted, v1: 1, v2: null } : wanted;
-    const check = await H.bible.validate(ref);
+    const check = await H.bible.validate(ref, version || undefined);
     if (!check.ok) { note(`Ignorado: ${check.label || 'referência'} não existe${check.error ? ' (' + check.error.toLowerCase() + ')' : ''}.`); return null; }
     const plan = {
-      label: check.label, detail: check.text,
-      key: 'bible:' + [ref.bi, ref.ch, ref.v1, ref.v2].join('/'), certain, why,
+      label: check.label + (version ? ' – ' + version.toUpperCase() : ''), detail: check.text,
+      key: 'bible:' + [ref.bi, ref.ch, ref.v1, ref.v2].join('/') + (version ? '/' + version : ''), certain, why,
       context: { bi: ref.bi, ch: ref.ch, v1: ref.v1, v2: ref.v2 },
       async run(mode) {
         H.tab('biblia');
+        if (version) await H.bible.useEdition(version);
         await H.bible.goto(ref, mode === 'project' ? true : mode === 'arm' ? 'arm' : false);
       },
       // Antes de confirmar, confere de novo: a edição pode ter mudado.
-      async refresh() { const again = await H.bible.validate(ref); return again.ok ? plan : null; },
+      async refresh() { const again = await H.bible.validate(ref, version || undefined); return again.ok ? plan : null; },
     };
     return plan;
   }
@@ -102,21 +103,29 @@
       case 'bible': {
         const { ref } = intent;
         if (ref.v2 != null && ref.v1 != null && ref.v2 < ref.v1) { note(`Ignorado: intervalo invertido em ${H.bible.bookName(ref.bi)} ${ref.ch}:${ref.v1}–${ref.v2}.`); return null; }
-        return bibleRef(ref, { certain: !intent.uncertain });
+        return bibleRef(ref, { certain: !intent.uncertain, version: intent.version });
       }
       case 'part': {
         const context = bibleContext();
         if (!context) { note('Sem referência aberta: diga o livro, o capítulo e o versículo.'); return null; }
         const ref = { bi: context.bi, ch: intent.ch ?? context.ch, v1: intent.v1 ?? null, v2: intent.v2 ?? null };
         if (ref.v2 != null && ref.v1 != null && ref.v2 < ref.v1) { note('Ignorado: intervalo de versículos invertido.'); return null; }
-        return bibleRef(ref, { certain: intent.cue && !intent.uncertain, why: intent.cue ? '' : 'sem-comando' });
+        return bibleRef(ref, { certain: intent.cue && !intent.uncertain, why: intent.cue ? '' : 'sem-comando', version: intent.version });
       }
       case 'step': {
         const context = bibleContext();
         if (!context || context.v1 == null) { note('Sem versículo aberto para avançar ou voltar.'); return null; }
         const verse = intent.dir < 0 ? context.v1 - 1 : (context.v2 || context.v1) + 1;
         if (verse < 1) { note('Já está no primeiro versículo.'); return null; }
-        return bibleRef({ bi: context.bi, ch: context.ch, v1: verse, v2: null }, { certain: intent.cue, why: intent.cue ? '' : 'sem-comando' });
+        return bibleRef({ bi: context.bi, ch: context.ch, v1: verse, v2: null }, { certain: intent.cue, why: intent.cue ? '' : 'sem-comando', version: intent.version });
+      }
+      case 'edition': {
+        if (intent.version === H.bible.current()?.version) { note(`A edição ${intent.version.toUpperCase()} já está ativa.`); return null; }
+        return {
+          label: `Edição ${intent.version.toUpperCase()}`, detail: 'Troca a edição da Bíblia mantendo o versículo no telão.',
+          key: 'edition:' + intent.version, certain: intent.cue && !intent.uncertain, why: intent.cue ? '' : 'sem-comando',
+          async run() { await H.bible.useEdition(intent.version); },
+        };
       }
       case 'harpa': {
         const hymn = H.harpa.find(intent.number);

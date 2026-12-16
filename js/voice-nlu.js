@@ -174,6 +174,25 @@
     return null;
   }
 
+  // ---------- Edição (versão) da Bíblia pelo nome falado ----------
+  // Nomes por extenso valem sozinhos; siglas curtas ("nvi", "aa") só depois de uma palavra como "na", "versão" ou "usar".
+  const EDITION_NAMES = [
+    ['acf', ['almeida', 'corrigida', 'fiel'], false], ['acf', ['almeida', 'corrigida'], false], ['acf', ['acf'], true], ['acf', ['a', 'c', 'f'], true],
+    ['aa', ['almeida', 'revisada'], false], ['aa', ['aa'], true],
+    ['nvi', ['nova', 'versao', 'internacional'], false], ['nvi', ['nvi'], true], ['nvi', ['n', 'v', 'i'], true],
+  ];
+  const EDITION_CUES = new Set(['versao', 'edicao', 'traducao', 'na', 'em', 'para', 'pela', 'pelo', 'com', 'usar', 'use', 'usem', 'mude', 'troque']);
+  function findEdition(T) {
+    for (let i = 0; i < T.length; i++) {
+      for (const [version, words, needsCue] of EDITION_NAMES) {
+        if (!words.every((w, k) => T[i + k] && T[i + k].n === undefined && !T[i + k].sym && T[i + k].w === w)) continue;
+        if (needsCue && !T.slice(Math.max(0, i - 2), i).some((t) => EDITION_CUES.has(t.w))) continue;
+        return { anchor: i, end: i + words.length, intent: { type: 'edition', version } };
+      }
+    }
+    return null;
+  }
+
   function hymnNumber(T, i) {
     let k = i;
     while (T[k] && T[k].n === undefined && ['de', 'do', 'da', 'numero', 'n', 'o', 'a', 'no', 'na', 'crista', 'cristao', 'cristas'].includes(T[k].w)) k++;
@@ -341,6 +360,13 @@
     if (options.bible !== false && !found.some((f) => ['bible', 'incomplete'].includes(f.intent.type))) {
       add(findPart(T)); add(findStep(T));
     }
+    // "Lucas doze seis na NVI" leva a edição junto; "mude para a NVI" sozinho só troca a edição.
+    const edition = options.bible !== false ? findEdition(T) : null;
+    if (edition) {
+      const host = found.find((f) => f.intent.type === 'bible' || f.intent.type === 'part' || f.intent.type === 'step');
+      if (host) host.intent = { ...host.intent, version: edition.intent.version };
+      else if (!found.length) add(edition);
+    }
     if (!found.length) {
       // "Harpa Cristã" ou "o hino" sem número: o número pode vir no resultado seguinte.
       const cue = options.harpa !== false && T.some((t) => t.w === 'harpa' || t.w === 'hino');
@@ -353,7 +379,8 @@
   }
 
   const CUES = new Set(['agora', 'vamos', 'vamo', 'va', 'vai', 'passe', 'passemos', 'leia', 'leiam', 'ler', 'leiamos', 'abra', 'abram',
-    'mostre', 'mostrem', 'projete', 'projetem', 'volte', 'voltemos', 'voltar', 'retorne', 'retornemos', 'proximo', 'seguinte']);
+    'mostre', 'mostrem', 'projete', 'projetem', 'volte', 'voltemos', 'voltar', 'retorne', 'retornemos', 'proximo', 'seguinte',
+    'mude', 'mudemos', 'troque', 'troquemos', 'use', 'usem', 'usar']);
 
   // options: { titles: Map(título normalizado → [números]), bible:false, harpa:false }
   function parse(text, options = {}) {
