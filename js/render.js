@@ -7,9 +7,6 @@
   const imageSrc = (w) => (w.asset ? H.asset(w.asset) : w.value);
 
   H.WALLS = [
-    { id: 'img-arco', kind: 'image', name: 'Arco', asset: 'arco', theme: 'arco' },
-    { id: 'img-lago', kind: 'image', name: 'Lago', asset: 'lago', minDim: 40 },
-    { id: 'img-nuvens', kind: 'image', name: 'Nuvens', asset: 'nuvens', minDim: 45 },
     { id: 'css-0', kind: 'css', name: 'Azul noturno', value: 'radial-gradient(circle at 30% 20%,#2b4c8c,#0b1630 70%)' },
     { id: 'css-1', kind: 'css', name: 'Ametista', value: 'linear-gradient(135deg,#42275a,#734b6d)' },
     { id: 'css-2', kind: 'css', name: 'Floresta', value: 'linear-gradient(160deg,#134e5e,#71b280)' },
@@ -90,19 +87,12 @@
     return best;
   }
 
-  // Tema do arco: parede clara à esquerda, janela livre à direita. Só vale para as propriedades
-  // que o operador não personalizou (fonte, cor e alinhamento padrão).
-  const ARCO = { font: 'Georgia, "Times New Roman", serif', color: '#3a2b1a', align: 'left' };
-
   H.renderStage = (stage, st) => {
     if (!stage.firstChild) H.buildStage(stage);
     const s = { ...H.DEFAULT_STYLE, ...(st.style || {}) };
     setBg(stage, st.wallpaper || H.WALLS[0]);
-    const wall = st.wallpaper || H.WALLS[0];
-    const arco = wall.theme === 'arco' && !!st.slide;
-    stage.classList.toggle('theme-arco', arco);
-    const dim = Math.max(st.dim ?? 35, wall.minDim || 0) / 100, blur = st.blur ?? 0;
-    stage.querySelector('.shade').style.opacity = arco ? 0 : dim;
+    const dim = (st.dim ?? 35) / 100, blur = st.blur ?? 0;
+    stage.querySelector('.shade').style.opacity = dim;
     stage.querySelector('.bg').style.filter = stage.querySelector('video').style.filter = blur ? `blur(${blur / 4}cqw)` : '';
 
     setIdle(stage, st.idle);
@@ -122,20 +112,11 @@
         : '';
       if (s.fade && blocks.length) { c.classList.remove('fadein'); void c.offsetWidth; c.classList.add('fadein'); }
     }
-    const plain = (key) => s[key] === H.DEFAULT_STYLE[key];
-    const song = !!st.slide && /^(Estrofe|Coro)\b/.test(st.slide.label || '');
-    // Música, comparação ou passagem longa ganham a faixa larga com superfície de contraste.
-    const crowded = song || !!(st.slide && st.slide.blocks.length > 1);
-    stage.classList.toggle('wide', arco && crowded);
-    // Versos de hino precisam caber numa linha: ficam na fonte e no alinhamento padrão, só a cor muda.
-    c.style.color = arco && plain('color') ? ARCO.color : s.color;
-    c.style.fontFamily = arco && plain('font') && !song ? ARCO.font : s.font;
-    c.style.textAlign = arco && plain('align') && !song ? ARCO.align : s.align;
+    c.style.color = s.color;
+    c.style.fontFamily = s.font;
+    c.style.textAlign = s.align;
     c.style.textTransform = s.upper ? 'uppercase' : 'none';
-    c.style.textShadow = arco && plain('color') ? 'none' : s.shadow ? '0 .06em .18em rgba(0,0,0,.9),0 0 .5em rgba(0,0,0,.55)' : 'none';
-    // No arco o texto padrão ganha corpo: a parede clara aguenta letras maiores.
-    const size = arco && !crowded && plain('size') ? s.size * 1.12 : s.size;
-    const used = fit(c, size, song);
-    if (arco && !crowded && used < size * 0.7) { stage.classList.add('wide'); fit(c, size, song); }
+    c.style.textShadow = s.shadow ? '0 .06em .18em rgba(0,0,0,.9),0 0 .5em rgba(0,0,0,.55)' : 'none';
+    fit(c, s.size, !!st.slide && /^(Estrofe|Coro)\b/.test(st.slide.label || ''));
   };
 })();

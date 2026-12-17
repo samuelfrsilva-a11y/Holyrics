@@ -30,8 +30,6 @@ class PreparationVersusOutputTest(DesignCase):
         self.project('sl 23:1')
         self.expect_shown('Salmos 23:1 – ACF')
         base = self.sent()
-        stage = self.screen.evaluate("document.querySelector('.stage').className")
-        self.assertIn('theme-arco', stage)
 
         # Preparar Gênesis 1:1, experimentar outro fundo e incluir no roteiro: nada disso vai ao telão.
         self.prepare('gn 1:1')
@@ -39,22 +37,20 @@ class PreparationVersusOutputTest(DesignCase):
         expect(self.page.locator('#preview .ref')).to_contain_text('Gênesis 1:1')
         expect(self.page.locator('#onAir')).to_have_text('No telão · Salmos 23:1')
         expect(self.page.locator('#bVerses .vrow.sel b')).to_have_text('1')
-        self.page.click('#recentWalls [aria-label="Fundo Lago"]')
-        self.assertEqual(self.page.evaluate('H.state.wallpaper.id'), 'img-arco')
+        self.page.click('#recentWalls [aria-label="Fundo Ametista"]')
+        self.assertEqual(self.page.evaluate('H.state.wallpaper.id'), 'css-0')
         self.page.click('#bAdd')
         self.page.click('[data-dest="culto"]')
         expect(self.page.locator('#roteiroList')).to_contain_text('Gênesis 1:1')
         self.page.wait_for_timeout(200)
         self.assertEqual(self.shown(), 'Salmos 23:1')
         self.assertEqual(self.sent(), base)
-        self.assertIn('theme-arco', self.screen.evaluate("document.querySelector('.stage').className"))
         self.expect_shown('Salmos 23:1 – ACF')
 
         # Enter confirma uma única vez, com o fundo preparado; a repetição é ignorada.
         self.page.press('#bRef', 'Enter')
         self.expect_shown('Gênesis 1:1 – ACF')
-        self.assertEqual(self.page.evaluate('H.state.wallpaper.id'), 'img-lago')
-        self.assertNotIn('theme-arco', self.screen.evaluate("document.querySelector('.stage').className"))
+        self.assertEqual(self.page.evaluate('H.state.wallpaper.id'), 'css-1')
         self.page.press('#bRef', 'Enter')
         self.page.keyboard.down('Enter')
         self.page.keyboard.down('Enter')
@@ -226,79 +222,47 @@ class CompareAndVersionTest(DesignCase):
         expect(self.page.locator('#bVerses .vrow').first.locator('.v2')).to_contain_text('AA')
         self.project('sl 23:1')
         expect(self.screen.locator('.block')).to_have_count(2)
-        self.assertIn('wide', self.screen.evaluate("document.querySelector('.stage').className"))
 
 
-class ArcoThemeTest(DesignCase):
-    def metrics(self):
-        return self.screen.evaluate("""() => {
+class ProjectionStyleTest(DesignCase):
+    def test_projection_keeps_the_plain_text_style_without_surfaces(self):
+        self.project('sl 23:1')
+        self.expect_shown('Salmos 23:1')
+        m = self.screen.evaluate("""() => {
           const stage = document.querySelector('.stage'), content = document.querySelector('.content');
-          const s = stage.getBoundingClientRect(), c = content.getBoundingClientRect();
-          return { cls: stage.className, left: (c.left - s.left) / s.width, width: c.width / s.width,
-                   overflow: content.scrollHeight > content.clientHeight + 1 || content.scrollWidth > content.clientWidth + 1,
-                   color: getComputedStyle(content).color, align: getComputedStyle(content).textAlign };
+          const css = getComputedStyle(content);
+          return { cls: stage.className, bg: css.backgroundColor, shadow: css.textShadow, font: css.fontFamily };
         }""")
-
-    def test_short_verse_sits_on_the_wall_and_long_text_gets_a_surface(self):
-        self.project('sl 23:1')
-        self.expect_shown('Salmos 23:1')
-        m = self.metrics()
-        self.assertIn('theme-arco', m['cls'])
+        self.assertNotIn('theme-arco', m['cls'])
         self.assertNotIn('wide', m['cls'])
-        self.assertAlmostEqual(m['left'], 0.05, delta=0.01)
-        self.assertAlmostEqual(m['width'], 0.52, delta=0.02)
-        self.assertEqual(m['align'], 'left')
-        self.assertEqual(m['color'], 'rgb(58, 43, 26)')
-        self.assertFalse(m['overflow'])
-        self.project('lc 12:1-59')
-        self.expect_shown('Lucas 12:1-59')
-        m = self.metrics()
-        self.assertIn('wide', m['cls'])
-        self.assertFalse(m['overflow'])
-        self.assertGreater(m['width'], 0.8)
-
-    def test_customised_font_and_colour_are_respected(self):
-        self.page.evaluate("() => { H.state.style = { ...H.state.style, color: '#ff0000', align: 'right' }; H.ls.set('style', H.state.style); H.send(); }")
-        self.project('sl 23:1')
-        self.expect_shown('Salmos 23:1')
-        m = self.metrics()
-        self.assertEqual(m['color'], 'rgb(255, 0, 0)')
-        self.assertEqual(m['align'], 'right')
-
-    def test_preview_uses_the_same_rule_as_the_output(self):
-        self.project('lc 12:1-59')
-        self.expect_shown('Lucas 12:1-59')
-        self.assertIn('wide', self.page.evaluate("document.querySelector('#preview').className"))
+        self.assertEqual(m['bg'], 'rgba(0, 0, 0, 0)')
+        self.assertNotEqual(m['shadow'], 'none')
+        self.assertNotIn('Georgia', m['font'])
+        self.assertEqual(self.page.evaluate('H.state.wallpaper.id'), 'css-0')
 
 
 class WallpaperTest(DesignCase):
-    def test_new_walls_are_registered_and_choice_survives_reload(self):
-        ids = self.page.evaluate('H.WALLS.slice(0, 3).map((w) => w.id)')
-        self.assertEqual(ids, ['img-arco', 'img-lago', 'img-nuvens'])
-        self.assertTrue(self.page.evaluate("H.asset('lago').startsWith('data:image/webp;base64,')"))
+    def test_choice_survives_reload(self):
         self.page.click('#tabs [data-tab="parede"]')
-        self.page.locator('#pane-parede .thumb[data-id="img-nuvens"]').click()
-        expect(self.page.locator('#recentWalls .rthumb.on')).to_have_attribute('aria-label', 'Fundo Nuvens')
+        self.page.locator('#pane-parede .thumb[data-id="css-2"]').click()
+        expect(self.page.locator('#recentWalls .rthumb.on')).to_have_attribute('aria-label', 'Fundo Floresta')
         self.page.reload()
         expect(self.page.locator('#projStatus')).to_contain_text('conectada')
-        self.page.wait_for_function("H.state.wallpaper.id === 'img-nuvens'")
+        self.page.wait_for_function("H.state.wallpaper.id === 'css-2'")
         expect(self.page.locator('#recentWalls .rthumb')).to_have_count(3)
-        expect(self.page.locator('#recentWalls .rthumb').first).to_have_attribute('aria-label', 'Fundo Nuvens')
+        expect(self.page.locator('#recentWalls .rthumb').first).to_have_attribute('aria-label', 'Fundo Floresta')
+
+    def test_retired_image_walls_fall_back_to_the_default(self):
+        self.page.evaluate("async () => { await H.idb.set('wp_current', { id: 'img-arco', kind: 'image', name: 'Arco', asset: 'arco' }); }")
+        self.page.reload()
+        expect(self.page.locator('#projStatus')).to_contain_text('conectada')
+        self.assertEqual(self.page.evaluate('H.state.wallpaper.id'), 'css-0')
 
     def test_a_previous_choice_is_kept(self):
         self.page.evaluate("async () => { await H.idb.set('wp_current', H.WALLS.find((w) => w.id === 'css-2')); }")
         self.page.reload()
         expect(self.page.locator('#projStatus')).to_contain_text('conectada')
         self.page.wait_for_function("H.state.wallpaper.id === 'css-2'")
-
-    def test_images_work_without_network_after_the_first_load(self):
-        self.page.wait_for_function('!!navigator.serviceWorker.controller')
-        self.ctx.set_offline(True)
-        self.page.reload()
-        expect(self.page.locator('#bStatus')).to_contain_text('offline')
-        expect(self.page.locator('#recentWalls .rthumb')).to_have_count(3)
-        self.assertTrue(self.page.evaluate("H.asset('arco').startsWith('data:image/webp;base64,')"))
-        self.assertNotEqual(self.page.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--paisagem')"), '')
 
 
 class RoteiroCardTest(DesignCase):

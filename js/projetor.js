@@ -19,7 +19,7 @@
   const draw = () => H.renderStage(stage, state);
   draw();
   // Estado inicial local (caso o painel ainda não tenha respondido).
-  H.idb.get('wp_current').then((w) => { if (w && !state._fromPanel) { state.wallpaper = w; draw(); } });
+  H.idb.get('wp_current').then((w) => { if (w && !state._fromPanel && !/^img-(arco|lago|nuvens)$/.test(w.id)) { state.wallpaper = w; draw(); } });
   H.idb.get('idle_current').then((w) => { if (w && !state._fromPanel) { state.idle = w; draw(); } });
 
   function identify() {

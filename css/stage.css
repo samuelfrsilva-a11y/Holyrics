@@ -36,14 +36,3 @@ body.projector { margin: 0; font: 16px "Segoe UI", Arial, sans-serif; }
 #enterFullscreen {border:0;padding:8px 16px;font:inherit;border-radius:6px;cursor:pointer}
 
 #fullscreenNote:not(:empty) { display:block; margin-top:6px; font-size:14px; }
-
-/* Tema do arco: o texto fica na parede clara, com a janela livre à direita. */
-.stage.theme-arco .bg { transform: none; }
-.stage.theme-arco .content { inset: 7% auto 7% 5%; width: 52%; align-items: flex-start; text-align: left; }
-.stage.theme-arco .blocks { width: 100%; box-sizing: border-box; }
-.stage.theme-arco .txt { text-wrap: pretty; letter-spacing: -.012em; }
-.stage.theme-arco .ref { font-size: .46em; font-weight: 600; opacity: .9; color: #5a4328; }
-.stage.theme-arco .ref::before { content: ''; display: block; width: 8cqw; height: .45cqw; margin: 1.8cqw 0 1.6cqw; background: #c98a24; border-radius: 1cqw; }
-.stage.theme-arco.wide .content { inset: 7% 4%; width: auto; border-radius: 2.2cqw; background: rgba(250, 238, 220, .86); align-items: stretch; }
-.stage.theme-arco.wide .blocks { padding: 0 2cqw; }
-.stage.theme-arco.wide .ref::before { display: none; }

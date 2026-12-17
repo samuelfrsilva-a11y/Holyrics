@@ -10,7 +10,7 @@ const FILES = {
   "dados/fundos.js": "b49663a96dcbcee9c9d0dca1765c28334c0f0cea5fc69c4f30fc2fe86709b541",
   "css/design.css": "a7fefb1140604a5005a1d167cd14bc519a69dd7141f098b9dbe42663e1a21656",
   "css/operator.css": "ca0c70974de8d07eaf8ab27b60ecb6a06e3c8f676ac079da886eaf4c3d6902df",
-  "css/stage.css": "c9123c6e38fe8599d45bb39588478d0ce734a86c6debe521d89a11b39cb43f2f",
+  "css/stage.css": "b1b8618b7e0683cb0abbfff19c2e63d742f50f31f351c251dd7137bbdc2a7c93",
   "css/voice.css": "612e87f2b188665346f7bb7db72d067c79e2a72f402062f643814955172c143f",
   "js/app.js": "a7cf2a0d873e981eb4cc50c9ad8b4911d67f6618cf75f8567b8223e705f59a00",
   "js/auto.js": "9df2e3c5faeb6353341cb6d2dc158ad27b9ebaba24130d6373251f0e8d74580f",
@@ -24,8 +24,8 @@ const FILES = {
   "js/library.js": "dd26a7edc661f5f2c58bf5ccd8c760536da8850b8412c977ffefba4b24f5967d",
   "js/offline.js": "54a72f5fed7051f193f45fd16594ecd8fbc082b70b3e314d4ff258a4ce3f41b5",
   "js/projection.js": "f822e3854ae8dd871078371a58e566faeb597c0746cf1d20ff795554d0b016da",
-  "js/projetor.js": "459703667f57a2327fffb0afd5a5a97c3aee1a30bf65cdae6a01184f90840b09",
-  "js/render.js": "51d9f91fdc92616c12229412e1d0329881df1beb7cadc5980af9a501526d0748",
+  "js/projetor.js": "1cc36766bd1f5f7319c3811b7502e5648511a25e63c48662132111966658134f",
+  "js/render.js": "384bb2d7a2263b7553058fcee11fb27a18e544f961b6a5c778e98ee8112243bb",
   "js/repertoire.js": "aafcff9a6c36777c0d643b9d078a8ba0f514a74dd76f6e6b4cd2c42d56bcdec4",
   "js/songs.js": "9fc118fbb0e86bf466d4253261b4ffd89d4648098f64940697f704a6c4ecd917",
   "js/storage.js": "6904464291beba28c0daa20eb76afb54ce1b6520458ca77b230c74490000e3d6",
@@ -35,10 +35,10 @@ const FILES = {
   "js/voice-profile.js": "27e98fef6fa03a534e5fcd6d127d213c915824941a15bd53cefb10a0ef91e8bd",
   "js/voice-speech.js": "92d5e8ab0e17a94ee4eed46a7b34856fd29ddd328179afe7efacb850b787628b",
   "js/voice.js": "ce84bee5cce895cfd4160adcd6cab1c4e958bf0c3e599edd986ab68c7c202002",
-  "js/wallpaper.js": "e08ee8340f0cb0a5a9cd6952d2febb6ff16c804627146d73414e7b6a2e5ab574"
+  "js/wallpaper.js": "ac36f90958336d9b4f1610dd45d285c1947738143a00de1d14a67fb09bf45681"
 };
 const PREFIX = 'ad-kasper-shell:' + self.registration.scope + ':';
-const CACHE = PREFIX + 'ecdd2c4fb5178bdc0a';
+const CACHE = PREFIX + 'c925a5599a9cc037ba';
 const ROOT = self.registration.scope;
 const urls = new Map(Object.entries(FILES).map(([path, hash]) => [new URL(path, ROOT).href, hash]));
 

@@ -42,11 +42,11 @@
     render();
     paintRecents();
   }
-  // Três miniaturas: o fundo atual e os usados por último, completados com os fundos do tema.
+  // Três miniaturas: o fundo atual e os usados por último, completados com os demais fundos.
   function recents() {
     const byId = new Map(everyWall().map((w) => [w.id, w]));
     byId.set(H.state.wallpaper.id, byId.get(H.state.wallpaper.id) || H.state.wallpaper);
-    const order = [H.state.wallpaper.id, ...H.ls.get(RECENT, []), 'img-arco', 'img-lago', 'img-nuvens', ...byId.keys()];
+    const order = [H.state.wallpaper.id, ...H.ls.get(RECENT, []), ...byId.keys()];
     return [...new Set(order)].map((id) => byId.get(id)).filter(Boolean).slice(0, 3);
   }
   // Escolher uma miniatura só prepara o fundo: ele vai ao telão junto com o próximo Projetar.
@@ -186,7 +186,8 @@
     async init() {
       uploads = (await H.idb.get('wp_uploads')) || [];
       const cur = await H.idb.get('wp_current');
-      if (cur) H.state.wallpaper = cur;
+      // Os fundos de imagem do tema do arco foram retirados: quem os tinha salvos volta ao padrão.
+      if (cur && !/^img-(arco|lago|nuvens)$/.test(cur.id)) H.state.wallpaper = cur;
       idle = (await H.idb.get('idle_current')) || null;
       H.state.idle = idle;
       showIdleName();
