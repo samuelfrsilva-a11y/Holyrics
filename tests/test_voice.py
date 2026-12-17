@@ -11,6 +11,7 @@ import sys
 import tempfile
 import threading
 import time
+import random
 import unittest
 import zipfile
 from functools import partial
@@ -762,6 +763,83 @@ class FollowTest(VoiceCase):
         self.assertEqual(self.shown(), 'Lucas 12:10')
 
 
+JOAO_3 = [
+    'Havia, entretanto, um homem dentre os fariseus, chamado Nicodemos, príncipe dos judeus.',
+    'Este foi ter de noite com Jesus, e disse-lhe: Rabi, bem sabemos que és mestre vindo de Deus; porque ninguém pode fazer estes sinais que tu fazes, se Deus não for com ele.',
+    'Jesus respondeu, e disse-lhe: Na verdade, na verdade te digo que aquele que não nascer de novo não pode ver o reino de Deus.',
+    'Disse-lhe Nicodemos: Como pode um homem nascer, sendo velho? Porventura pode tornar a entrar no ventre de sua mãe, e nascer?',
+    'Jesus respondeu: Na verdade, na verdade te digo que aquele que não nascer da água e do Espírito não pode entrar no reino de Deus.',
+    'O que é nascido da carne é carne, e o que é nascido do Espírito é espírito.',
+    'Não te admires de eu te dizer: Necessário vos é nascer de novo.',
+    'O vento assopra onde quer, e ouves a sua voz, mas não sabes de onde vem, nem para onde vai; assim é todo aquele que é nascido do Espírito.',
+    'Nicodemos respondeu, e disse-lhe: Como pode isso fazer-se?',
+    'Jesus respondeu, e disse-lhe: Tu és mestre de Israel, e não sabes isto?',
+    'Na verdade, na verdade te digo que nós dizemos o que sabemos, e testificamos o que temos visto; e não aceitais o nosso testemunho.',
+    'Se vos falei de coisas terrestres, e não crestes, como crereis, se vos falar das celestiais?',
+    'Ora ninguém subiu ao céu, senão o que desceu do céu, o Filho do homem, que está no céu.',
+    'E, como Moisés levantou a serpente no deserto, assim importa que o Filho do homem seja levantado;',
+    'Para que todo aquele que nele crê não pereça, mas tenha a vida eterna.',
+    'Porque Deus amou o mundo de tal maneira que deu o seu Filho unigênito, para que todo aquele que nele crê não pereça, mas tenha a vida eterna.',
+]
+
+
+class RealTextFollowTest(VoiceCase):
+    """Texto bíblico de verdade: versículos quase iguais (3 e 5) e o final repetindo a frase inteira."""
+    OVERRIDES = {(42, 3, i + 1): text for i, text in enumerate(JOAO_3)}
+
+    def start_reading(self):
+        self.listen('sermon', auto=True)
+        self.utter('João três versículo um')
+        self.expect_shown('João 3:1')
+        self.page.check('#vRead')
+
+    def read(self, k, rate=0.0, seed=0):
+        words = garble(JOAO_3[k].split(), rate, seed) if rate else JOAO_3[k].split()
+        for n in range(4, len(words), 4):
+            self.say(' '.join(words[:n]), final=False)
+        self.say(' '.join(words))
+        self.page.clock.fast_forward(2500)
+
+    def verse(self):
+        return int(self.shown().split(':')[-1])
+
+    def test_every_verse_is_followed_one_by_one_without_skipping(self):
+        # Antes: ler o 3 pulava para o 5 (trechos iguais) e o final repetido contava de novo para o versículo seguinte.
+        self.start_reading()
+        for k in range(len(JOAO_3) - 1):
+            self.read(k)
+            self.page.wait_for_function('([want]) => H.state.slide && H.state.slide.label === want', arg=[f'João 3:{k + 2}'])
+
+    def test_the_screen_stays_within_one_verse_of_the_reading_despite_misheard_words(self):
+        self.start_reading()
+        for k in range(len(JOAO_3) - 1):
+            self.read(k, rate=0.10, seed=k + 7)
+            self.assertLessEqual(abs(self.verse() - (k + 2)), 1, f'leu o {k + 1}, tela em {self.shown()}')
+
+    def test_reading_that_moved_on_while_paused_finds_its_place_again(self):
+        self.start_reading()
+        self.say('bom irmãos vamos pensar um pouco nisso agora')
+        self.say('isso é muito importante para todos nós')
+        expect(self.page.locator('#vReadState')).to_contain_text('não corresponde')
+        # O pregador segue lendo do versículo 7 enquanto a tela ficou no 1.
+        self.read(6)
+        self.page.wait_for_function('() => H.state.slide && Number(H.state.slide.label.split(":").pop()) >= 7')
+        self.read(7)
+        self.page.wait_for_function('() => H.state.slide && H.state.slide.label === "João 3:9"')
+
+
+def garble(words, rate, seed):
+    """O que o reconhecedor entende de verdade: algumas palavras engolidas e outras trocadas (determinístico)."""
+    rnd = random.Random(seed)
+    out = []
+    for w in words:
+        r = rnd.random()
+        if r < rate / 2:
+            continue
+        out.append(w[:-1] + 'x' if r < rate and len(w) > 3 else (w + 'a' if r < rate else w))
+    return out
+
+
 class HymnFollowTest(VoiceCase):
     """Acompanhamento do canto: usa a mesma sessão de reconhecimento do painel."""
 
@@ -779,6 +857,36 @@ class HymnFollowTest(VoiceCase):
         expect(self.page.locator('#autoStatus')).to_contain_text('Ouvindo')
         self.assertEqual(self.page.evaluate('[__sr.starts, __sr.maxActive]'), [1, 1])
         return self.slide_texts()
+
+    def test_a_whole_hymn_is_followed_even_when_words_are_misheard(self):
+        # Antes: a última palavra do slide era obrigatória e a cobertura se perdia com uma palavra engolida; com
+        # 10% de erro o acompanhamento parava no primeiro refrão e nunca mais voltava.
+        for rate, seed in [(0.10, 2), (0.15, 4)]:
+            with self.subTest(rate=rate, seed=seed):
+                self.page.reload()
+                expect(self.page.locator('#projStatus')).to_contain_text('conectada')
+                self.page.clock.install()
+                texts = self.start_singing()
+                labels = self.page.evaluate("H.rail.meta().slides.map((s) => s.label)")
+                for i, text in enumerate(texts):
+                    words = garble(text.replace('\n', ' ').split(), rate, seed * 100 + i)
+                    for n in range(3, len(words), 3):
+                        self.say(' '.join(words[:n]), final=False)
+                    self.say(' '.join(words))
+                    self.page.clock.fast_forward(3000)
+                    expected = labels[i + 1] if i + 1 < len(labels) else None
+                    self.page.wait_for_function('([want]) => (H.state.slide && H.state.slide.label) === want || (!want && !H.state.slide)', arg=[expected])
+
+    def test_a_long_unrelated_speech_never_moves_the_lyrics(self):
+        texts = self.start_singing()
+        base = self.shown()
+        sermon = ('irmãos a paz do senhor esteja com todos vocês hoje nós queremos falar sobre a graça de deus que é maior do que '
+                  'todos os nossos pecados e que nos alcança em todo lugar porque o senhor é bom e a sua misericórdia dura para sempre '
+                  'então vamos pensar um pouco no que o apóstolo paulo disse quando estava na prisão e mesmo assim louvava a deus').split()
+        for k in range(0, len(sermon), 10):
+            self.say(' '.join(sermon[k:k + 10]))
+            self.page.clock.fast_forward(1500)
+        self.assertEqual(self.shown(), base)
 
     def test_follows_the_song_without_jumping_on_repeated_chorus_silence_or_noise(self):
         texts = self.start_singing()

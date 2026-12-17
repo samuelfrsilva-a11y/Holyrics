@@ -202,37 +202,42 @@
     if (mn >= 5 && lev(a, b) <= 1) return true;
     return mn >= 8 && lev(a, b) <= 2;
   }
-  // As últimas palavras do slide aparecem, em ordem e coladas, no fim do que foi ouvido?
-  function tailHit(tail, hay, allowMiss) {
-    const last = tail[tail.length - 1];
-    for (let q = hay.length - 1; q >= 0; q--) {
-      if (!eq(last, hay[q])) continue;
-      let pos = q, miss = 0, ok = true;
-      for (let t = tail.length - 2; t >= 0; t--) {
-        let f = -1;
-        for (let d = 1; d <= 3 && pos - d >= 0; d++) if (eq(tail[t], hay[pos - d])) { f = pos - d; break; }
-        if (f < 0) { if (++miss > allowMiss) { ok = false; break; } } else pos = f;
-      }
-      if (ok) return true;
+  // Alinha o que foi ouvido à letra do slide pela maior subsequência comum: uma palavra engolida ou trocada
+  // pelo reconhecedor só tira aquela palavra e não desmancha o resto. Devolve a fração da letra ouvida e
+  // até onde da letra a leitura chegou (índice da última palavra encontrada).
+  function align(exp, heard) {
+    const hay = heard.slice(-Math.max(60, exp.length * 4)), n = exp.length, m = hay.length;
+    const dp = Array.from({ length: n + 1 }, () => new Uint16Array(m + 1));
+    const same = Array.from({ length: n }, (_, i) => hay.map((word) => eq(exp[i], word)));
+    for (let i = 1; i <= n; i++) {
+      for (let j = 1; j <= m; j++) dp[i][j] = same[i - 1][j - 1] ? dp[i - 1][j - 1] + 1 : Math.max(dp[i - 1][j], dp[i][j - 1]);
     }
-    return false;
+    let i = n, j = m, last = -1;
+    while (i > 0 && j > 0) {
+      if (same[i - 1][j - 1] && dp[i][j] === dp[i - 1][j - 1] + 1) { if (last < 0) last = i - 1; i--; j--; }
+      else if (dp[i - 1][j] >= dp[i][j - 1]) i--;
+      else j--;
+    }
+    return { cover: dp[n][m] / n, last };
   }
-  // Fração das palavras do slide encontradas, em ordem, no que foi ouvido.
-  function cover(exp, hay) {
-    let p = 0, n = 0;
-    for (const w of exp) for (let q = p; q < hay.length; q++) if (eq(w, hay[q])) { n++; p = q + 1; break; }
-    return n / exp.length;
-  }
-  // Devolve o índice do slide que acabou de ser lido (ou -1). Também detecta pulos de até 2 slides.
+  // A leitura chegou ao fim da letra? Basta uma das últimas palavras: a última sozinha costuma ser a mal ouvida.
+  const reachedEnd = (exp, hit) => hit.last >= exp.length - Math.max(2, Math.round(exp.length * 0.2));
+  // Devolve o índice do slide que acabou de ser lido (ou -1). Também detecta pulos de até 2 slides e, se a
+  // letra ouvida já passou bem do slide atual sem casar com ele, procura nos slides seguintes.
   function findAdvance(slides, i, win, sens) {
-    for (let j = i; j <= Math.min(i + 2, slides.length - 1); j++) {
+    const seen = slides.slice(0, i + 1).map((slide) => tokens(textOf(slide)).join(' '));
+    const test = (j, need) => {
       const exp = tokens(textOf(slides[j]));
-      if (!exp.length) continue;
+      if (!exp.length) return false;
       // Um texto igual ao de um slide já cantado (coro repetido) é ambíguo: não é pulo.
-      if (j > i && (win.length < exp.length * 0.5 || slides.slice(0, i + 1).some((slide) => tokens(textOf(slide)).join(' ') === exp.join(' ')))) continue;
-      const k = exp.length <= 2 ? exp.length : clamp(Math.round(exp.length * 0.25), 2, 4);
-      if (tailHit(exp.slice(-k), win, k >= 4 ? 1 : 0) && cover(exp, win) >= (j === i ? sens : Math.max(sens, 0.7))) return j;
-    }
+      if (j > i && (win.length < exp.length * 0.5 || seen.includes(exp.join(' ')))) return false;
+      const hit = align(exp, win);
+      return hit.cover >= need && (exp.length <= 2 ? hit.cover >= 1 : reachedEnd(exp, hit));
+    };
+    for (let j = i; j <= Math.min(i + 2, slides.length - 1); j++) if (test(j, j === i ? sens : Math.max(sens, 0.7))) return j;
+    // Perdeu o fio: já se cantou mais de um slide inteiro sem casar com nenhum dos próximos.
+    const here = tokens(textOf(slides[i])).length;
+    if (win.length >= here * 1.5) for (let j = i + 3; j < slides.length; j++) if (test(j, Math.max(sens, 0.8))) return j;
     return -1;
   }
 

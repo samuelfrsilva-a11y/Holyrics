@@ -3,7 +3,7 @@
 (function () {
   const H = (window.H = window.H || {});
 
-  const SILENCE_MS = 15000, WINDOW = 40, MISS_LIMIT = 2;
+  const SILENCE_MS = 15000, WINDOW = 40, MISS_LIMIT = 2, RESYNC_AHEAD = 8, RESYNC_RUN = 8;
   const words = (text) => H.norm(text).split(/[^a-z0-9]+/).filter(Boolean);
   // Palavras que o reconhecedor escreve diferente do versículo mas soam igual ("sinhor", "coraçao").
   const sound = (w) => w.replace(/ss|sc|xc/g, 's').replace(/ch/g, 'x').replace(/lh/g, 'li').replace(/nh/g, 'ni').replace(/qu/g, 'k')
@@ -26,7 +26,7 @@
   // Maior trecho comum, na mesma ordem, entre o que foi ouvido e o versículo. Aguenta gagueira ("se se
   // senhor"), hesitação ("ahn"), uma palavra engolida e uma palavra trocada pelo reconhecedor.
   function longestRun(heard, verse) {
-    let best = { len: 0, at: 0, end: 0 };
+    let best = { len: 0, at: 0, end: 0, to: 0 };
     for (let i = 0; i < heard.length; i++) {
       for (let j = 0; j < verse.length; j++) {
         let k = i, m = j, len = 0, gaps = 0;
@@ -42,7 +42,7 @@
           if (k + 1 < heard.length && m + 1 < verse.length && near(heard[k + 1], verse[m + 1])) { k++; m++; gaps++; continue; } // trocada
           break;
         }
-        if (len > best.len) best = { len, at: j, end: m };
+        if (len > best.len) best = { len, at: j, end: m, to: k }; // to: até onde, no que foi ouvido, o trecho vai
       }
     }
     return best;
@@ -71,6 +71,9 @@
   //        editions() → [{version, verses[]}], switchEdition(version) → Promise, onEdition(from, to) }
   H.readAlong = (api) => {
     let on = false, state = 'idle', reason = '', finals = [], interim = [], seenAt = -1, evidenceAt = -1, misses = 0, quiet = null, switching = false;
+    // Palavras da frase em andamento que já foram usadas: o reconhecedor repete a frase inteira a cada parcial
+    // e no final, e o que já valeu para um versículo não pode contar de novo para o seguinte.
+    let cut = 0, flight = 0, lastAll = [];
 
     const change = (next, why = '') => {
       if (state === next && reason === why) return;
@@ -78,7 +81,7 @@
       api.onChange(state, reason);
     };
     const hay = () => finals.concat(interim).slice(-WINDOW);
-    const clearWindow = () => { finals = []; interim = []; misses = 0; evidenceAt = -1; };
+    const clearWindow = () => { finals = []; interim = []; misses = 0; evidenceAt = -1; cut = flight; };
     const arm = () => {
       if (quiet) clearTimeout(quiet);
       quiet = setTimeout(() => { quiet = null; if (on && state === 'following') change('paused', 'silence'); }, SILENCE_MS);
@@ -123,13 +126,28 @@
       const readingNow = here.len >= need(current) && current.length > 0;
       if (readingNow) { evidenceAt = snap.last; misses = 0; if (state === 'paused') change('following'); }
 
-      // Evidência de que o próximo versículo começou a ser lido.
+      // Evidência de que o próximo versículo começou a ser lido. Versículos parecidos são comuns na Bíblia
+      // (João 3:3 e 3:5): um trecho que não passa do ponto até onde o versículo atual explica o que foi ouvido
+      // é só o atual lido, não o seguinte.
+      const explained = (found) => here.len >= 3 && found.to <= here.to;
       let target = -1, run = null, verse = null;
-      if (next.length && one.len >= need(next)) { target = snap.last + 1; run = one; verse = next; }
-      else if (after.length && two.len >= Math.max(5, need(after))) { target = snap.last + 2; run = two; verse = after; }
+      if (next.length && one.len >= need(next) && !explained(one)) { target = snap.last + 1; run = one; verse = next; }
+      else if (after.length && two.len >= Math.max(5, need(after)) && !explained(two)) { target = snap.last + 2; run = two; verse = after; }
       // A leitura chegou ao fim do versículo atual: passa já, sem esperar o próximo começar.
       if (target < 0 && readingNow && next.length && here.end >= current.length - 1 && here.len >= Math.min(4, current.length)) {
         target = snap.last + 1; run = null;
+      }
+      // Perdeu o fio (pausado por comentário ou silêncio) e a leitura seguiu adiante: um trecho longo, que não
+      // existe em nenhum outro lugar, de um dos próximos versículos reencontra o ponto sem esperar o operador.
+      if (target < 0 && state === 'paused' && (reason === 'comment' || reason === 'silence')) {
+        for (let k = 3; k <= RESYNC_AHEAD && target < 0; k++) {
+          const far = words(snap.verses[snap.last + k] || '');
+          if (!far.length) break;
+          const found = longestRun(heard, far);
+          if (found.len < RESYNC_RUN) continue;
+          const phrase = far.slice(found.at, found.at + found.len).join(' ');
+          if (api.countElsewhere(phrase) === 0) { target = snap.last + k; run = found; verse = far; }
+        }
       }
       if (target >= 0 && run) {
         const phrase = verse.slice(run.at, run.at + run.len);
@@ -155,12 +173,12 @@
       get on() { return on; },
       start() {
         if (on) return;
-        on = true; clearWindow(); seenAt = -1;
+        on = true; flight = 0; lastAll = []; clearWindow(); seenAt = -1;
         change(api.snapshot() ? 'following' : 'paused', api.snapshot() ? '' : 'not-live');
         arm();
       },
       stop() {
-        on = false; clearWindow(); seenAt = -1;
+        on = false; flight = 0; clearWindow(); seenAt = -1;
         if (quiet) { clearTimeout(quiet); quiet = null; }
         change('idle');
       },
@@ -168,14 +186,26 @@
       reset() { clearWindow(); seenAt = -1; if (on && state === 'paused' && reason === 'silence') change('following'); },
       feed(event) {
         if (!on) return;
-        const tokens = words(event.text);
-        if (!tokens.length) return;
+        const all = words(event.text);
+        if (!all.length) return;
+        const isFinal = event.type === 'final';
         arm();
         const snap = api.snapshot();
         if (!snap) { change('paused', 'not-live'); return; }
         // Outro versículo na tela (por mim ou pelo operador): o que foi ouvido antes não vale para ele.
         if (seenAt !== snap.last) { clearWindow(); seenAt = snap.last; if (state === 'paused' && reason === 'not-live') change('following'); }
-        if (event.type === 'final') { finals.push(...tokens); interim = []; } else interim = tokens;
+        // O que já foi usado da frase em andamento só vale até onde ela ia antes deste resultado.
+        flight = isFinal ? 0 : all.length;
+        // Só continua a mesma frase se o início bate com o que se ouviu antes (o reconhecedor também troca a frase inteira).
+        if (cut) {
+          const n = Math.min(cut, all.length);
+          let same = 0;
+          for (let i = 0; i < n; i++) if (all[i] === lastAll[i]) same++;
+          if (same < n * 0.5) cut = 0;
+        }
+        lastAll = isFinal ? [] : all;
+        const tokens = all.slice(cut);
+        if (isFinal) { finals.push(...tokens); interim = []; cut = 0; } else interim = tokens;
         if (finals.length > 100) finals = finals.slice(-100);
         if (detectEdition(snap, event.type === 'final', tokens)) return; // reavalia quando a troca terminar
         evaluate(snap, event.type === 'final', tokens);
