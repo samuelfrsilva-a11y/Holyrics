@@ -281,6 +281,8 @@
       if (!automatic) H.desktop.send({app:'ad-kasper',session,type:'focus'});
       return;
     }
+    // No aplicativo do Windows, o iniciador abre a saída no monitor certo, em tela cheia.
+    if (!automatic && H.desktop && H.display?.available) { H.display.open(); return; }
     if (H.projWin && !H.projWin.closed) {
       if (automatic) return;
       // "Ver projeção": leva a saída para o projetor em tela cheia; já em tela cheia, só a mostra.

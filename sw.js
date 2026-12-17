@@ -1,6 +1,6 @@
 // Gerado por tools/release.py a partir dos arquivos reais da edição.
 const FILES = {
-  "index.html": "22bfee4d413eab06df3a0ea417a8bf52bba9f2d3db74b520fa7c0851f46c3ea6",
+  "index.html": "ab49b5335badf2f9ade00c7ed6db5b1779e31b1f5e8452e3b3ff8a845ac37327",
   "projetor.html": "3ffa0b15ab4c96c9dd8c8f53323d8ef651ef690e4ab08f8f24315eab612fd20a",
   "config.js": "1ddb426f277fe256c6e58ec526d988d0c2221c4dd502b4698aa45239f6278f58",
   "style.css": "927a099bcba26772d69da6178be085b8cd143ae50a406325aea37ef4345a75db",
@@ -12,19 +12,20 @@ const FILES = {
   "css/operator.css": "ca0c70974de8d07eaf8ab27b60ecb6a06e3c8f676ac079da886eaf4c3d6902df",
   "css/stage.css": "b1b8618b7e0683cb0abbfff19c2e63d742f50f31f351c251dd7137bbdc2a7c93",
   "css/voice.css": "612e87f2b188665346f7bb7db72d067c79e2a72f402062f643814955172c143f",
-  "js/app.js": "a7cf2a0d873e981eb4cc50c9ad8b4911d67f6618cf75f8567b8223e705f59a00",
+  "js/app.js": "f72898db50641399c9684f340f6f4e89cbfd38993e7ff8b5a5a52b1408ac4627",
   "js/auto.js": "bda8da9326028691b1750212202f49fd57b0162a206ab56a4a2ee7247e01959a",
   "js/bible.js": "c4903fd32f2a352dc9d4a0b2ba0f8b62d90793124c7891f2c7a2aa55bd68ea74",
   "js/catalog.js": "7ee4242f9962cbb8fbe2f32288b78441f46456414ec63cb1fc9dad4989ad988b",
   "js/departamentos.js": "00deb689e252de79550a38f6543fe1f7d01bf6793a2837d165bbeef177722f29",
   "js/desktop-link.js": "1a774670f54358b6467fd4d1239a5702a604c83a38ca78736ab135ed0244435b",
+  "js/display.js": "c893089a481600694d3351a5df6bcd4d6739c15205b3e4afa9ee2fd03949ca82",
   "js/harpa.js": "b56b2f5ed7bad783b972e1ef7dfa6d6d247fbcd6ea77fdf0763d8ea589aafc3c",
   "js/internet.js": "c9f691ee3ee853927a83e642d5ab3a10b4938464abce392e2742cc12904591c1",
   "js/layout.js": "d501cb4c895d8acdb7dc36b0ae42c14892c8c57c31ee24facaca1030e4835212",
   "js/library.js": "dd26a7edc661f5f2c58bf5ccd8c760536da8850b8412c977ffefba4b24f5967d",
   "js/offline.js": "5a134f0e23aad9c2699e937d0d50c2e787ec181a31a8acc70050ca236edca07a",
-  "js/projection.js": "f822e3854ae8dd871078371a58e566faeb597c0746cf1d20ff795554d0b016da",
-  "js/projetor.js": "1cc36766bd1f5f7319c3811b7502e5648511a25e63c48662132111966658134f",
+  "js/projection.js": "3e5304b317177ba0bb37bf2a8c1c57e60bd276f589500f0395812c86086f019a",
+  "js/projetor.js": "89bcfacf67e7e8bf477a9d9355e86aba066c4b06ee1db9bbe58b445e57e42e0e",
   "js/render.js": "384bb2d7a2263b7553058fcee11fb27a18e544f961b6a5c778e98ee8112243bb",
   "js/repertoire.js": "aafcff9a6c36777c0d643b9d078a8ba0f514a74dd76f6e6b4cd2c42d56bcdec4",
   "js/songs.js": "9fc118fbb0e86bf466d4253261b4ffd89d4648098f64940697f704a6c4ecd917",
@@ -38,7 +39,7 @@ const FILES = {
   "js/wallpaper.js": "ac36f90958336d9b4f1610dd45d285c1947738143a00de1d14a67fb09bf45681"
 };
 const PREFIX = 'ad-kasper-shell:' + self.registration.scope + ':';
-const CACHE = PREFIX + 'b1bfcc8b1a4fb24bc5';
+const CACHE = PREFIX + 'cbfac3ac95295db2dd';
 const ROOT = self.registration.scope;
 const urls = new Map(Object.entries(FILES).map(([path, hash]) => [new URL(path, ROOT).href, hash]));
 

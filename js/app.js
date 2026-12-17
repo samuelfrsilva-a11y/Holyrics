@@ -175,6 +175,7 @@
         <label class="ck"><input type="checkbox" id="cLite"> Modo leve: sem desfoque e com superfícies opacas</label>
         <small>Use em computadores com pouca memória ou quando a interface ficar lenta. Em máquinas simples ele já inicia ligado.</small></section>
       <section class="card" id="autoSettings"></section>
+      <section class="card" id="displaySettings" hidden></section>
       <section class="card" id="voiceSettings"></section></div>`;
     H.$('#cFont').value = s.font; H.$('#cAlign').value = s.align;
     H.$('#cShadow').checked = s.shadow; H.$('#cUpper').checked = s.upper; H.$('#cFade').checked = s.fade; H.$('#cRef').checked = s.showRef; H.$('#cCoro').checked = s.repeatChorus;
@@ -204,6 +205,7 @@
     };
     H.auto.mountSettings(); // monta depois, para não receber o handler genérico acima
     H.voice.mountSettings(H.$('#voiceSettings'));
+    H.display.mountSettings(H.$('#displaySettings'));
   }
 
   // ---------- Inicialização ----------

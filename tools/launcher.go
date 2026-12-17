@@ -21,7 +21,22 @@ func openDefaultBrowser(url string) error {
 	return exec.Command("rundll32", "url.dll,FileProtocolHandler", url).Start()
 }
 
+// No Windows, o gerenciador de telas (desktop_windows.go) assume a abertura das duas janelas.
 var openDesktop = openDefaultBrowser
+
+// Página mostrada por alguns segundos em cada monitor quando o operador pede "Identificar monitores".
+func identifyPage(w http.ResponseWriter, r *http.Request) {
+	n := r.URL.Query().Get("n")
+	if len(n) != 1 || n[0] < '1' || n[0] > '9' {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	fmt.Fprintf(w, `<!doctype html><meta charset="utf-8"><title>AD Kasper identificar %s</title>
+<body style="margin:0;background:#101a33;color:#fff;font:700 18vmin/1 'Segoe UI',Arial,sans-serif;display:grid;place-items:center;height:100vh;overflow:hidden;cursor:none">
+<div style="text-align:center">%s<div style="font:600 5vmin 'Segoe UI',Arial,sans-serif;opacity:.8;margin-top:2vmin">AD Kasper</div></div>`, n, n)
+}
 
 func main() {
 	// O Windows pode ter associações de arquivos diferentes para JavaScript.
@@ -53,6 +68,8 @@ func main() {
 	}
 	files := http.FileServer(http.Dir(root))
 	mux := http.NewServeMux()
+	mux.Handle("/api/", displayAPI(address))
+	mux.HandleFunc("/identificar.html", identifyPage)
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		// FileServer redireciona /index.html para ./. O cache offline precisa do HTML.
 		if r.URL.Path == "/index.html" {

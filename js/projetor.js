@@ -12,7 +12,8 @@
     }
   };
   let deck = null;
-  let state = { screen: 'normal', slide: null, wallpaper: H.WALLS[0], dim: 35, blur: 0, style: { ...H.DEFAULT_STYLE, ...H.ls.get('style', {}) } };
+  // Pelo iniciador a saída nasce preta e só mostra algo quando o painel responde.
+  let state = { screen: H.desktop ? 'black' : 'normal', slide: null, wallpaper: H.WALLS[0], dim: 35, blur: 0, style: { ...H.DEFAULT_STYLE, ...H.ls.get('style', {}) } };
   const fx = H.ls.get('wpfx', null);
   if (fx) { state.dim = fx.dim; state.blur = fx.blur; }
 

@@ -63,7 +63,7 @@ def package(out, distribution, windows):
             # O Go só embute o ícone (.syso) ao compilar um diretório com go.mod.
             with tempfile.TemporaryDirectory() as build:
                 build = Path(build)
-                for name in ("launcher.go", "desktop_windows.go"):
+                for name in ("launcher.go", "desktop_windows.go", "display.go"):
                     copy2(ROOT / "tools" / name, build / name)
                 (build / "go.mod").write_text("module launcher\n\ngo 1.21\n", encoding="utf8")
                 converter(ROOT / "tools/ad-kasper.ico", build / "rsrc_windows_amd64.syso")
