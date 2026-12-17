@@ -3,7 +3,7 @@ const FILES = {
   "index.html": "ab49b5335badf2f9ade00c7ed6db5b1779e31b1f5e8452e3b3ff8a845ac37327",
   "projetor.html": "3ffa0b15ab4c96c9dd8c8f53323d8ef651ef690e4ab08f8f24315eab612fd20a",
   "config.js": "1ddb426f277fe256c6e58ec526d988d0c2221c4dd502b4698aa45239f6278f58",
-  "style.css": "927a099bcba26772d69da6178be085b8cd143ae50a406325aea37ef4345a75db",
+  "style.css": "4f41771a91b5a61f4572fae2f9ae15e61f9858b44428285263015912ef2cf772",
   "departamentos.css": "033f62899b7ebf8d052fb288c1c5b7a42ce6224bb8647d1eedaabe1e5d383b4a",
   "dados/harpa.js": "2e26aafae74c4958221bbbe204f49caef5b61e231b59515d2b99e1fd24ed7e9c",
   "dados/harpa-modelo.json": "96006bb6f7d788a0683ee8a69ca1fe25189015e732cf9439d725d90f148f1e15",
@@ -12,7 +12,7 @@ const FILES = {
   "css/operator.css": "ca0c70974de8d07eaf8ab27b60ecb6a06e3c8f676ac079da886eaf4c3d6902df",
   "css/stage.css": "b1b8618b7e0683cb0abbfff19c2e63d742f50f31f351c251dd7137bbdc2a7c93",
   "css/voice.css": "612e87f2b188665346f7bb7db72d067c79e2a72f402062f643814955172c143f",
-  "js/app.js": "f72898db50641399c9684f340f6f4e89cbfd38993e7ff8b5a5a52b1408ac4627",
+  "js/app.js": "9e2c7a52e41a9cfc43a94db73f5630a90fe0b321a3d324f41d28d85437110324",
   "js/auto.js": "bda8da9326028691b1750212202f49fd57b0162a206ab56a4a2ee7247e01959a",
   "js/bible.js": "c4903fd32f2a352dc9d4a0b2ba0f8b62d90793124c7891f2c7a2aa55bd68ea74",
   "js/catalog.js": "7ee4242f9962cbb8fbe2f32288b78441f46456414ec63cb1fc9dad4989ad988b",
@@ -36,10 +36,10 @@ const FILES = {
   "js/voice-profile.js": "27e98fef6fa03a534e5fcd6d127d213c915824941a15bd53cefb10a0ef91e8bd",
   "js/voice-speech.js": "64dcb93911bac552d9cbea83f5c72e49a28822a40e11ae8b3fbffe3cd514dafc",
   "js/voice.js": "9acaf1dac835537f363266c3502134e86b641d05ff2295993afcf3cacf345385",
-  "js/wallpaper.js": "ac36f90958336d9b4f1610dd45d285c1947738143a00de1d14a67fb09bf45681"
+  "js/wallpaper.js": "b7750db14f80804913f7c0f7db0c1423d8782807f7696fa07df342d7b8faf1c1"
 };
 const PREFIX = 'ad-kasper-shell:' + self.registration.scope + ':';
-const CACHE = PREFIX + 'cbfac3ac95295db2dd';
+const CACHE = PREFIX + 'af71690ab1c419f319';
 const ROOT = self.registration.scope;
 const urls = new Map(Object.entries(FILES).map(([path, hash]) => [new URL(path, ROOT).href, hash]));
 

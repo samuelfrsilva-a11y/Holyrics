@@ -185,6 +185,7 @@
         shadow: H.$('#cShadow').checked, upper: H.$('#cUpper').checked, fade: H.$('#cFade').checked, showRef: H.$('#cRef').checked, repeatChorus: H.$('#cCoro').checked,
       });
       H.$('#cSizeV').textContent = H.state.style.size;
+      H.emit('textcolor');
       H.ls.set('style', H.state.style);
       H.send();
     };

@@ -5,6 +5,29 @@
   let idle = null;
   const urls = [];
 
+  // ---- Cor da letra: vale para versículos, hinos e louvores e não depende do fundo ----
+  const PALETTE = [['#ffffff', 'Branco'], ['#ffe14d', 'Amarelo'], ['#ffb347', 'Laranja'], ['#ff6b6b', 'Vermelho'], ['#ff8fd0', 'Rosa'],
+    ['#b48cff', 'Violeta'], ['#6ec1ff', 'Azul claro'], ['#5eead4', 'Turquesa'], ['#7ee081', 'Verde'], ['#d9d9d9', 'Cinza claro'], ['#000000', 'Preto']];
+  const textColor = () => H.state.style.color || H.DEFAULT_STYLE.color;
+  const normalizeHex = (v) => {
+    const m = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(String(v).trim());
+    if (!m) return null;
+    const h = m[1].length === 3 ? [...m[1]].map((c) => c + c).join('') : m[1];
+    return '#' + h.toLowerCase();
+  };
+  function setTextColor(value) {
+    const color = normalizeHex(value);
+    if (!color) return false;
+    H.state.style.color = color;
+    H.ls.set('style', H.state.style);
+    H.send();
+    for (const [id, v] of [['#wColor', color], ['#wHex', color], ['#cColor', color]]) { const el = H.$(id); if (el && el !== document.activeElement) el.value = v; }
+    for (const b of H.$$('#pane-parede .swatch, .swatch')) b.setAttribute('aria-pressed', String(b.dataset.color === color));
+    return true;
+  }
+  H.setTextColor = setTextColor;
+  H.on('textcolor', () => setTextColor(textColor()));
+
   const persistFx = () => H.ls.set('wpfx', { dim: H.state.dim, blur: H.state.blur });
 
   // ---- Papel de parede (aparece em tela cheia com ESC) ----
@@ -126,7 +149,12 @@
           <input id="wUrl" placeholder="…ou cole a URL de uma imagem/vídeo"><button id="wUrlGo">Usar URL</button></div>
         <div class="gal">${uploads.map((w) => thumb(w, `<button class="x" data-del="${H.esc(w.id)}" title="Remover">${H.ico('x')}</button>`)).join('') || '<small>Nenhum enviado ainda.</small>'}</div>
         <div class="fx"><label>Escurecer: <b id="dimV">${H.state.dim}%</b></label><input type="range" id="wDim" min="0" max="80" value="${H.state.dim}">
-          <label>Desfoque: <b id="blurV">${H.state.blur}</b></label><input type="range" id="wBlur" min="0" max="20" value="${H.state.blur}"></div>
+          <label>Desfoque: <b id="blurV">${H.state.blur}</b></label><input type="range" id="wBlur" min="0" max="20" value="${H.state.blur}">
+          <label for="wColor">Cor da letra</label>
+          <div class="textcolor"><input type="color" id="wColor" value="${H.esc(textColor())}" aria-label="Cor da letra">
+            <input id="wHex" maxlength="7" size="8" value="${H.esc(textColor())}" aria-label="Cor da letra em HEX" spellcheck="false" autocomplete="off">
+            <span class="swatches" role="group" aria-label="Cores predefinidas">${PALETTE.map(([hex, name]) => `<button type="button" class="swatch" data-color="${hex}" title="${name}" aria-label="${name}" style="background:${hex}"></button>`).join('')}</span>
+            <button type="button" id="wColorReset">Restaurar branco</button></div></div>
         <small>Vídeos tocam em loop e sem som. A escolha fica salva neste navegador.</small>
       </section></div>`;
 
@@ -143,6 +171,12 @@
       if (t) { const w = [...H.WALLS, ...uploads].find((x) => x.id === t.dataset.id); if (w) apply(w); }
     };
 
+    H.$('#wColor').oninput = (e) => setTextColor(e.target.value);
+    H.$('#wHex').oninput = (e) => { if (normalizeHex(e.target.value)) setTextColor(e.target.value); };
+    H.$('#wHex').onchange = (e) => { if (!setTextColor(e.target.value)) e.target.value = textColor(); };
+    H.$('#wColorReset').onclick = () => { setTextColor(H.DEFAULT_STYLE.color); H.$('#wHex').value = H.DEFAULT_STYLE.color; };
+    for (const b of H.$$('.swatch')) b.onclick = () => setTextColor(b.dataset.color);
+    setTextColor(textColor());
     H.$('#iFit').value = fit;
     H.$('#iUp').onclick = pickIdle;
     H.$('#iUrlGo').onclick = () => {

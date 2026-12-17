@@ -11,9 +11,9 @@ from playwright.sync_api import expect
 from test_voice import VoiceCase
 
 TOKEN = 'ab' * 16
-MAIN = {'id': '\\.\DISPLAY1', 'label': 'Tela 1 (principal) · 1920×1080 · 125%', 'x': 0, 'y': 0, 'w': 1920, 'h': 1080, 'primary': True, 'scale': 125, 'orientation': 'paisagem'}
-RIGHT = {'id': '\\.\DISPLAY2', 'label': 'Tela 2 · 1280×720 · 100%', 'x': 1920, 'y': 0, 'w': 1280, 'h': 720, 'primary': False, 'scale': 100, 'orientation': 'paisagem'}
-LEFT = {'id': '\\.\DISPLAY3', 'label': 'Tela 3 · 1920×1080 · 100%', 'x': -1920, 'y': 0, 'w': 1920, 'h': 1080, 'primary': False, 'scale': 100, 'orientation': 'paisagem'}
+MAIN = {'id': 'DISPLAY1', 'label': 'Tela 1 (principal) · 1920×1080 · 125%', 'x': 0, 'y': 0, 'w': 1920, 'h': 1080, 'primary': True, 'scale': 125, 'orientation': 'paisagem'}
+RIGHT = {'id': 'DISPLAY2', 'label': 'Tela 2 · 1280×720 · 100%', 'x': 1920, 'y': 0, 'w': 1280, 'h': 720, 'primary': False, 'scale': 100, 'orientation': 'paisagem'}
+LEFT = {'id': 'DISPLAY3', 'label': 'Tela 3 · 1920×1080 · 100%', 'x': -1920, 'y': 0, 'w': 1920, 'h': 1080, 'primary': False, 'scale': 100, 'orientation': 'paisagem'}
 
 
 class Launcher:
@@ -137,3 +137,38 @@ class LauncherOutputTest(VoiceCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class TextColorTest(VoiceCase):
+    def color(self, page, selector='.content'):
+        return page.evaluate('(s) => getComputedStyle(document.querySelector(s)).color', selector)
+
+    def test_letter_color_reaches_preview_and_projection_and_survives_restart(self):
+        self.page.click('#tabs [data-tab="parede"]')
+        self.page.evaluate("H.project({label:'Teste', blocks:[{text:'Senhor, tu és a luz', ref:'T'}]})")
+        expect(self.screen.locator('.content .txt')).to_have_count(1)
+        self.assertEqual(self.color(self.screen), 'rgb(255, 255, 255)')
+        self.page.click('.swatch[data-color="#ffe14d"]')
+        self.page.wait_for_function('() => getComputedStyle(document.querySelector("#preview .content")).color === "rgb(255, 225, 77)"')
+        self.screen.wait_for_function('() => getComputedStyle(document.querySelector(".content")).color === "rgb(255, 225, 77)"')
+        # HEX digitado e seletor de cores (qualquer cor), no mesmo controle.
+        self.page.fill('#wHex', '#1e90ff')
+        self.screen.wait_for_function('() => getComputedStyle(document.querySelector(".content")).color === "rgb(30, 144, 255)"')
+        self.page.fill('#wHex', 'zzz')
+        self.assertEqual(self.page.input_value('#wColor'), '#1e90ff')
+        self.page.fill('#wHex', '#f0a')
+        self.assertEqual(self.page.input_value('#wColor'), '#ff00aa')
+        # Independente do fundo: trocar o fundo não muda a letra.
+        self.page.click('.gal .thumb >> nth=2')
+        self.assertEqual(self.page.evaluate('H.state.style.color'), '#ff00aa')
+        # Persistência.
+        self.page.reload()
+        expect(self.page.locator('#projStatus')).to_contain_text('conectada')
+        self.assertEqual(self.page.evaluate('H.state.style.color'), '#ff00aa')
+        self.page.click('#tabs [data-tab="parede"]')
+        self.assertEqual(self.page.input_value('#wHex'), '#ff00aa')
+        # Restaurar o padrão (branco), refletido também em Configurações.
+        self.page.click('#wColorReset')
+        self.assertEqual(self.page.evaluate('H.state.style.color'), '#ffffff')
+        self.page.click('#tabs [data-tab="config"]')
+        self.assertEqual(self.page.input_value('#cColor'), '#ffffff')
