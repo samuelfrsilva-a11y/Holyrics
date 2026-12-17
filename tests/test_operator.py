@@ -839,12 +839,15 @@ class TwoScreensTest(unittest.TestCase):
         panel, output = self.open_panel('janelas')
         panel.locator('#tabs [data-tab=harpa]').click()
         output.wait_for_function('!!document.fullscreenElement')
+        # O painel só sabe o estado da saída por mensagens: espera ele registrar cada mudança antes do passo seguinte.
+        # Sem isso, o clique seguinte pode chegar antes de ele saber que a saída entrou (ou saiu) da tela cheia.
+        expect(panel.locator('#projStatus')).to_have_attribute('title', 'Projeção conectada')
         output.evaluate('document.exitFullscreen()')
         output.wait_for_function('!document.fullscreenElement')
+        expect(panel.locator('#projStatus')).to_have_attribute('title', re.compile('Clique em qualquer lugar do painel'))
         panel.locator('#tabs [data-tab=louvores]').click()
         panel.wait_for_timeout(800)
         self.assertFalse(self.window(output)['full'])
-        expect(panel.locator('#projStatus')).to_have_attribute('title', re.compile('Clique em qualquer lugar do painel'))
         panel.locator('#btnProj').click()
         output.wait_for_function('!!document.fullscreenElement')
         self.assertEqual(self.window(output)['x'], 1366)

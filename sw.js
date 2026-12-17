@@ -22,7 +22,7 @@ const FILES = {
   "js/internet.js": "c9f691ee3ee853927a83e642d5ab3a10b4938464abce392e2742cc12904591c1",
   "js/layout.js": "d501cb4c895d8acdb7dc36b0ae42c14892c8c57c31ee24facaca1030e4835212",
   "js/library.js": "dd26a7edc661f5f2c58bf5ccd8c760536da8850b8412c977ffefba4b24f5967d",
-  "js/offline.js": "54a72f5fed7051f193f45fd16594ecd8fbc082b70b3e314d4ff258a4ce3f41b5",
+  "js/offline.js": "5a134f0e23aad9c2699e937d0d50c2e787ec181a31a8acc70050ca236edca07a",
   "js/projection.js": "f822e3854ae8dd871078371a58e566faeb597c0746cf1d20ff795554d0b016da",
   "js/projetor.js": "1cc36766bd1f5f7319c3811b7502e5648511a25e63c48662132111966658134f",
   "js/render.js": "384bb2d7a2263b7553058fcee11fb27a18e544f961b6a5c778e98ee8112243bb",
@@ -38,7 +38,7 @@ const FILES = {
   "js/wallpaper.js": "ac36f90958336d9b4f1610dd45d285c1947738143a00de1d14a67fb09bf45681"
 };
 const PREFIX = 'ad-kasper-shell:' + self.registration.scope + ':';
-const CACHE = PREFIX + '8fb9a914d36f0d7f19';
+const CACHE = PREFIX + '24fe2fe612121f6a35';
 const ROOT = self.registration.scope;
 const urls = new Map(Object.entries(FILES).map(([path, hash]) => [new URL(path, ROOT).href, hash]));
 
