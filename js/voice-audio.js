@@ -3,7 +3,7 @@
 (function () {
   const H = (window.H = window.H || {});
 
-  const TICK_MS = 100, SILENT_DB = -60, LOW_DB = -42, SILENT_AFTER = 3000, CLIP_PEAK = 0.985;
+  const TICK_MS = 100, SILENT_DB = -60, LOW_DB = -42, SILENT_AFTER = 3000, CLIP_PEAK = 0.999, CLIP_WINDOW = 10, CLIP_MIN = 6;
   const listeners = new Set();
   let stream = null, context = null, timer = null, analysers = [], buffers = [], deviceId = '';
   let clipFrames = [], quietSince = 0, running = false, token = 0;
@@ -28,10 +28,11 @@
       rms.push(Math.sqrt(sum / buffers[i].length)); peak.push(top);
     });
     const loud = Math.max(...rms), top = Math.max(...peak);
-    clipFrames.push(top >= CLIP_PEAK); if (clipFrames.length > 8) clipFrames.shift();
+    clipFrames.push(top >= CLIP_PEAK); if (clipFrames.length > CLIP_WINDOW) clipFrames.shift();
     if (db(loud) > SILENT_DB) quietSince = now; else if (!quietSince) quietSince = now;
     let state = 'ok', message = 'Sinal bom';
-    if (clipFrames.filter(Boolean).length >= 2) { state = 'clip'; message = 'Saturando: baixe o ganho do canal ou do volume USB.'; }
+    // Só avisa quando o pico encosta no limite de forma sustentada (6 de 10 leituras, cerca de 0,6 s): um estalo isolado não conta.
+    if (clipFrames.filter(Boolean).length >= CLIP_MIN) { state = 'clip'; message = 'Saturando: baixe o ganho do canal ou do volume USB.'; }
     else if (now - quietSince >= SILENT_AFTER) { state = 'silent'; message = 'Silêncio: nenhum sinal chegando. Confira o cabo, o canal e a entrada selecionada.'; }
     else if (db(loud) < LOW_DB) { state = 'low'; message = 'Sinal baixo.'; }
     publish({ state, message, db: rms.map(db), peak, stereo: analysers.length > 1 });

@@ -29,7 +29,7 @@ const FILES = {
   "js/repertoire.js": "aafcff9a6c36777c0d643b9d078a8ba0f514a74dd76f6e6b4cd2c42d56bcdec4",
   "js/songs.js": "9fc118fbb0e86bf466d4253261b4ffd89d4648098f64940697f704a6c4ecd917",
   "js/storage.js": "6904464291beba28c0daa20eb76afb54ce1b6520458ca77b230c74490000e3d6",
-  "js/voice-audio.js": "1ca1bceb9b109488f8187548ff2be1c0f71f58d05b48ea3c11ac20cbbf6809f9",
+  "js/voice-audio.js": "19bd6c552f0c90ea8bbaa541ff151a12390e839cb664ea81fe5c5a73a0296d5b",
   "js/voice-follow.js": "ce91310418968f8f4d4ffb0b4e9e537b19fc2ae680947d16ea1561a984d327ee",
   "js/voice-nlu.js": "da195d0e03525066e17d37a21b62bf8543811b0706d219116c2cc9546035e08f",
   "js/voice-profile.js": "27e98fef6fa03a534e5fcd6d127d213c915824941a15bd53cefb10a0ef91e8bd",
@@ -38,7 +38,7 @@ const FILES = {
   "js/wallpaper.js": "ac36f90958336d9b4f1610dd45d285c1947738143a00de1d14a67fb09bf45681"
 };
 const PREFIX = 'ad-kasper-shell:' + self.registration.scope + ':';
-const CACHE = PREFIX + 'c925a5599a9cc037ba';
+const CACHE = PREFIX + '67c53393aea58b4988';
 const ROOT = self.registration.scope;
 const urls = new Map(Object.entries(FILES).map(([path, hash]) => [new URL(path, ROOT).href, hash]));
 

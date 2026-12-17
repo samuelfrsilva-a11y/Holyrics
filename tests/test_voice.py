@@ -956,6 +956,28 @@ class AudioTest(VoiceCase):
         expect(self.page.locator('#vMeter .bar').nth(1)).to_be_visible()  # a barra do canal direito só aparece em estéreo
         self.page.click('#vTest')
 
+    def test_clipping_warns_only_when_sustained(self):
+        self.open_panel()
+        self.page.select_option('#vMode', 'smart')
+        self.page.evaluate("""() => {
+          navigator.mediaDevices.getUserMedia = async () => {
+            const ctx = new AudioContext(), osc = ctx.createOscillator(), gain = ctx.createGain();
+            window.__gain = gain; gain.gain.value = 3; osc.connect(gain); osc.start();
+            const dest = ctx.createMediaStreamDestination(); gain.connect(dest);
+            return dest.stream;
+          };
+        }""")
+        self.page.click('#vTest')
+        self.page.wait_for_function('H.voiceAudio.running')
+        self.page.wait_for_function("H.voiceAudio.last.state === 'clip'")
+        # Um pico curto, com o resto do sinal normal, não acende o aviso.
+        self.page.evaluate("__gain.gain.value = 0.3")
+        self.page.wait_for_function("H.voiceAudio.last.state !== 'clip'")
+        self.page.evaluate("() => { __gain.gain.value = 3; setTimeout(() => { __gain.gain.value = 0.3; }, 150); }")
+        self.page.wait_for_timeout(1200)
+        self.assertNotEqual(self.page.evaluate('H.voiceAudio.last.state'), 'clip')
+        self.page.click('#vTest')
+
     def test_usb_loss_stops_listening_without_switching_microphones(self):
         self.listen()
         self.page.wait_for_function('H.voiceAudio.running')
