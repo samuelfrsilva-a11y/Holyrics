@@ -76,24 +76,44 @@ func fitOutput(session string, screen rect) {
 	fmt.Println("Saída aberta. Se necessário, use o botão de tela cheia na janela do projetor.")
 }
 
-func openWindowsDesk(url string) error {
-	// Coordenadas físicas, inclusive quando o projetor e o notebook usam escalas diferentes.
-	user32.NewProc("SetProcessDPIAware").Call()
-	var browser string
-	for _, name := range []string{"Microsoft/Edge/Application/msedge.exe", "Google/Chrome/Application/chrome.exe"} {
-		for _, env := range []string{"ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA"} {
-			if root := os.Getenv(env); root != "" {
-				path := filepath.Join(root, filepath.FromSlash(name))
-				if _, err := os.Stat(path); err == nil {
-					browser = path
-					break
+// Caminho do Google Chrome: Registro do Windows (instalação por usuário ou para todos) e pastas padrão.
+// Sem Chrome devolve vazio e o chamador usa o navegador padrão do sistema.
+func findChrome() string {
+	exists := func(path string) bool {
+		info, err := os.Stat(path)
+		return err == nil && !info.IsDir()
+	}
+	for _, key := range []string{
+		`HKCU\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\chrome.exe`,
+		`HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\chrome.exe`,
+		`HKLM\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\App Paths\chrome.exe`,
+	} {
+		out, err := exec.Command("reg", "query", key, "/ve").Output()
+		if err != nil {
+			continue
+		}
+		for _, line := range strings.Split(string(out), "\n") {
+			if i := strings.Index(line, "REG_SZ"); i >= 0 {
+				if path := strings.Trim(strings.TrimSpace(line[i+len("REG_SZ"):]), `"`); exists(path) {
+					return path
 				}
 			}
 		}
-		if browser != "" {
-			break
+	}
+	for _, env := range []string{"ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA", "ProgramW6432"} {
+		if root := os.Getenv(env); root != "" {
+			if path := filepath.Join(root, "Google", "Chrome", "Application", "chrome.exe"); exists(path) {
+				return path
+			}
 		}
 	}
+	return ""
+}
+
+func openWindowsDesk(url string) error {
+	// Coordenadas físicas, inclusive quando o projetor e o notebook usam escalas diferentes.
+	user32.NewProc("SetProcessDPIAware").Call()
+	browser := findChrome()
 	if browser == "" {
 		return openDefaultBrowser(url)
 	}

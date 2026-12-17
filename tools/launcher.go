@@ -76,7 +76,7 @@ func main() {
 		})
 	}
 	fmt.Println("AD Kasper | Mesa de projeção")
-	fmt.Println("Abra", url, "no Edge ou Chrome. Mantenha esta janela aberta durante o culto.")
+	fmt.Println("Abra", url, "no Google Chrome. Mantenha esta janela aberta durante o culto.")
 	if !*noOpen && runtime.GOOS == "windows" {
 		if err := openDesktop(url); err != nil {
 			fmt.Println("Abra o endereço acima no navegador.")

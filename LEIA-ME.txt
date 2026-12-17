@@ -1,7 +1,7 @@
 AD Kasper 11 • Como começar
 
 1. Extraia todos os arquivos do ZIP para uma pasta.
-2. No Windows 64 bits, conecte o projetor e escolha Win + P → Estender. Abra Abrir-AD-Kasper.exe e mantenha a janela do iniciador aberta durante o culto. Pelo Edge ou Chrome, ele abre o painel e posiciona a saída na segunda tela. Com um monitor, a saída abre em janela.
+2. No Windows 64 bits, conecte o projetor e escolha Win + P → Estender. Abra Abrir-AD-Kasper.exe e mantenha a janela do iniciador aberta durante o culto. Pelo Google Chrome (achado pelo Registro do Windows ou nas pastas padrão; sem Chrome, usa o navegador padrão), ele abre o painel e posiciona a saída na segunda tela. Com um monitor, a saída abre em janela.
 3. Pelo link do site, com o projetor em Win + P → Estender, a saída abre sozinha na tela do projetor com o papel de parede. O primeiro clique ou tecla no painel a coloca em tela cheia. Na primeira vez, permita pop-ups e “gerenciar janelas em todas as telas” para o endereço do site. Se aparecer “Aguardando interação”, clique no painel. Para não precisar de nenhum clique, abra tools\Projecao-automatica-ativar.reg uma vez no computador da igreja (detalhes no README.md).
 4. Na aba Harpa Cristã, selecione um hino com um clique e clique de novo para transmitir a primeira estrofe. O mesmo vale para louvores e versículos. A prévia, à direita, mostra o que será enviado; o botão Projetar (ou Enter) o envia. Use B para cobrir a tela de preto, W para branco e Esc para voltar ao fundo.
 5. Em Roteiros, adicione os itens na ordem do culto. Exportar roteiros gera uma cópia com os textos. Em Louvores, use Exportar para salvar a biblioteca de músicas separadamente.

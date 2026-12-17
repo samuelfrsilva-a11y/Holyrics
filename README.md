@@ -4,7 +4,7 @@ Mesa de projeção para igrejas, versão candidata 11.0.0-rc.1. O operador prepa
 
 ## Abrir e projetar
 
-Extraia o ZIP. No Windows x64, abra **Abrir-AD-Kasper.exe** e mantenha a janela do iniciador aberta. O iniciador abre o painel e a saída pelo Edge ou Chrome instalado e aceita conexões apenas do próprio computador. Na ausência desses navegadores, abre o site pelo navegador padrão. As edições Igreja e Distribuição usam portas locais distintas para manter seus acervos separados.
+Extraia o ZIP. No Windows x64, abra **Abrir-AD-Kasper.exe** e mantenha a janela do iniciador aberta. O iniciador abre o painel e a saída pelo Google Chrome instalado (detectado pelo Registro do Windows e pelas pastas padrão; sem Chrome, usa o navegador padrão do sistema; o painel e a saída usam o mesmo perfil do Chrome). Dados salvos antes no Edge (edições da Bíblia importadas, preferências, perfis de voz) não migram sozinhos: abra cada edição da Bíblia de novo no Chrome e confira as configurações uma vez e aceita conexões apenas do próprio computador. Na ausência desses navegadores, abre o site pelo navegador padrão. As edições Igreja e Distribuição usam portas locais distintas para manter seus acervos separados.
 
 Para desenvolvimento, execute na raiz e abra o endereço abaixo. Chrome ou Edge oferecem os recursos de projeção mais completos.
 
