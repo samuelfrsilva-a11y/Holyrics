@@ -1236,7 +1236,15 @@ class UpdateTest(unittest.TestCase):
                 page.evaluate("navigator.serviceWorker.getRegistration().then((r) => r.update())")
                 # Como no culto: a atualização baixa e verifica tudo, mas só vale depois de reabrir.
                 page.wait_for_function("navigator.serviceWorker.getRegistration().then((r) => !!r.waiting)")
-                expect(page.locator('#offlineStatus')).to_contain_text('Atualização pronta')
+                try:
+                    expect(page.locator('#offlineStatus')).to_contain_text('Atualização pronta')
+                except AssertionError:
+                    # No GitHub Actions este aviso não aparece: registra o estado do service worker para achar a causa.
+                    info = page.evaluate("""async () => { const r = await navigator.serviceWorker.getRegistration();
+                      return { controller: !!navigator.serviceWorker.controller, waiting: !!r.waiting, installing: !!r.installing,
+                               active: r.active && r.active.state, onLine: navigator.onLine,
+                               label: document.getElementById('offlineStatus').textContent }; }""")
+                    self.fail(f'aviso de atualização ausente; estado do navegador: {info}')
                 self.assertEqual(page.evaluate('H.VERSION'), old_version)
                 for opened in ctx.pages:
                     opened.close()
