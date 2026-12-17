@@ -33,12 +33,12 @@ const FILES = {
   "js/voice-follow.js": "ce91310418968f8f4d4ffb0b4e9e537b19fc2ae680947d16ea1561a984d327ee",
   "js/voice-nlu.js": "4db64b883c94a5107593e137e65aa9c9e84180f088253a6e8a3a800e20374853",
   "js/voice-profile.js": "27e98fef6fa03a534e5fcd6d127d213c915824941a15bd53cefb10a0ef91e8bd",
-  "js/voice-speech.js": "92d5e8ab0e17a94ee4eed46a7b34856fd29ddd328179afe7efacb850b787628b",
+  "js/voice-speech.js": "64dcb93911bac552d9cbea83f5c72e49a28822a40e11ae8b3fbffe3cd514dafc",
   "js/voice.js": "ce84bee5cce895cfd4160adcd6cab1c4e958bf0c3e599edd986ab68c7c202002",
   "js/wallpaper.js": "ac36f90958336d9b4f1610dd45d285c1947738143a00de1d14a67fb09bf45681"
 };
 const PREFIX = 'ad-kasper-shell:' + self.registration.scope + ':';
-const CACHE = PREFIX + 'a5b95b3cd1d92c5185';
+const CACHE = PREFIX + '8fb9a914d36f0d7f19';
 const ROOT = self.registration.scope;
 const urls = new Map(Object.entries(FILES).map(([path, hash]) => [new URL(path, ROOT).href, hash]));
 

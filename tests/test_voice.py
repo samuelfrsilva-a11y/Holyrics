@@ -900,6 +900,17 @@ class SessionTest(VoiceCase):
         self.assertEqual(self.page.evaluate('__sr.starts'), starts)
         self.assertEqual(self.page.evaluate('__sr.active'), 0)
 
+    def test_silence_endings_of_a_healthy_session_never_exhaust_the_retries(self):
+        self.listen()
+        # O Chrome encerra a sessão após alguns segundos de silêncio (hino instrumental, oração): isso é normal.
+        for _ in range(15):
+            self.page.clock.fast_forward(7000)
+            self.page.evaluate('__sr.drop()')
+            self.page.clock.fast_forward(500)
+        expect(self.page.locator('#vState')).to_have_attribute('data-state', 'listening')
+        self.assertEqual(self.page.evaluate('__sr.active'), 1)
+        self.assertGreaterEqual(self.page.evaluate('__sr.starts'), 15)
+
     def test_an_explicit_stop_is_never_restarted(self):
         self.listen()
         self.page.click('#vToggle')

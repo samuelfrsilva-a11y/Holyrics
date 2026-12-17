@@ -4,7 +4,7 @@
   const H = (window.H = window.H || {});
   const Recognition = () => window.SpeechRecognition || window.webkitSpeechRecognition;
 
-  const MAX_RESTARTS = 6, RESTART_WINDOW = 60000, DUPLICATE_MS = 2500;
+  const MAX_RESTARTS = 6, RESTART_WINDOW = 60000, DUPLICATE_MS = 2500, HEALTHY_MS = 5000;
   const listeners = new Set(), owners = new Set();
   let rec = null, session = 0, want = false, retryTimer = null;
   let status = { state: 'off', code: '', message: '' };
@@ -40,10 +40,11 @@
     detach();
     want = true;
     const mine = ++session, finished = new Set();
+    let startedAt = 0;
     const instance = new SR();
     instance.lang = 'pt-BR'; instance.continuous = true; instance.interimResults = true; instance.maxAlternatives = 1;
     const current = () => rec === instance && session === mine;
-    instance.onstart = () => { if (current()) set('listening'); };
+    instance.onstart = () => { if (current()) { startedAt = Date.now(); set('listening'); } };
     instance.onresult = (event) => {
       if (!current()) return;
       restarts = []; // houve fala: as reconexões anteriores deixam de contar
@@ -78,6 +79,9 @@
     instance.onend = () => {
       if (!current() || !want) return;
       const now = Date.now();
+      // O Chrome encerra a sessão sozinho após alguns segundos de silêncio: uma sessão que ouviu normalmente
+      // prova que a conexão está boa, e só quedas rápidas e repetidas esgotam as tentativas.
+      if (startedAt && now - startedAt >= HEALTHY_MS) restarts = [];
       restarts = restarts.filter((at) => now - at < RESTART_WINDOW);
       if (restarts.length >= MAX_RESTARTS) { halt(status.code === 'offline' ? 'offline' : 'retries', status.code === 'offline' ? MESSAGES.offline : MESSAGES.retries); return; }
       restarts.push(now);
