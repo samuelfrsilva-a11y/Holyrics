@@ -17,6 +17,8 @@
   let epoch = 0, invalidAt = 0, internal = 0;
   let parts = [], partsAt = 0, settleTimer = null, proposalTimer = null, testTimer = null;
   let lastRun = { key: '', at: 0 };
+  let chapterOnly = null; // livro e capítulo abertos pela voz sem versículo: o versículo pode vir na fala seguinte
+  const CHAPTER_MEMORY_MS = 15000;
   let unsubscribeSpeech = null, unsubscribeAudio = null, titleCache = { source: null, map: null };
   const seen = new Map();
   const now = () => performance.now();
@@ -81,6 +83,7 @@
   async function bibleRef(wanted, { certain, why, version }) {
     // Só livro e capítulo: começa pelo versículo 1.
     const ref = wanted.v1 == null ? { ...wanted, v1: 1, v2: null } : wanted;
+    chapterOnly = wanted.v1 == null ? { bi: wanted.bi, ch: wanted.ch, at: now(), epoch } : null;
     const check = await H.bible.validate(ref, version || undefined);
     if (!check.ok) { note(`Ignorado: ${check.label || 'referência'} não existe${check.error ? ' (' + check.error.toLowerCase() + ')' : ''}.`); return null; }
     const plan = {
@@ -250,11 +253,15 @@
   async function commit(mine) {
     if (mine !== epoch || !S.listening || S.paused || !parts.length) return;
     const text = parts.join(' ');
-    const intent = filterByMode(H.nlu.parse(text, { titles: titles(), bible: S.mode !== 'harpa', harpa: S.mode !== 'sermon' }));
+    let intent = filterByMode(H.nlu.parse(text, { titles: titles(), bible: S.mode !== 'harpa', harpa: S.mode !== 'sermon' }));
+    // "João, capítulo três" (projetado) e, segundos depois, só "dezesseis": completa o versículo que faltava.
+    const memory = chapterOnly && chapterOnly.epoch === epoch && now() - chapterOnly.at < CHAPTER_MEMORY_MS ? chapterOnly : null;
+    const follow = memory && S.mode !== 'harpa' && intent.type === 'none' ? H.nlu.bareVerse(text) : null;
+    if (follow) intent = { type: 'bible', ref: { bi: memory.bi, ch: memory.ch, v1: follow.v1, v2: follow.v2, hasCh: true }, scope: 'verse', cue: false, uncertain: true };
     const waited = now() - partsAt;
-    const chapterOnly = (intent.type === 'bible' && intent.scope === 'chapter') || (intent.type === 'part' && intent.v1 == null);
+    const onlyChapter = (intent.type === 'bible' && intent.scope === 'chapter') || (intent.type === 'part' && intent.v1 == null);
     if (intent.type === 'incomplete' && waited < timing.incompleteWait) { schedule(timing.incompleteWait - waited); return; }
-    if (chapterOnly && waited < timing.chapterWait) { schedule(timing.chapterWait - waited); return; }
+    if (onlyChapter && waited < timing.chapterWait) { schedule(timing.chapterWait - waited); return; }
     parts = []; partsAt = 0;
     if (intent.type === 'none' || intent.type === 'incomplete') return;
     if (intent.type !== 'stanza' && intent.type !== 'follow' && looksLikeLyrics(text)) return;

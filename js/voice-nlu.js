@@ -18,9 +18,10 @@
   function tokenize(text) {
     const s = String(text || '').toLowerCase().normalize('NFC')
       .replace(/(\d)\s*[ºª°]/g, '$1')
+      .replace(/(\d)(\p{L})/gu, '$1 $2').replace(/(\p{L})(\d)/gu, '$1 $2')
       .replace(/(\d)\s*[-–—]\s*(\d)/g, '$1 a $2')
       .replace(/(\d)\s*[:.]\s*(\d)/g, '$1 : $2')
-      .replace(/\bdois\s+pontos\b/g, ' : ');
+      .replace(/\b(dois\s+pontos|ponto)\b/g, ' : ');
     const raw = s.match(/[\p{L}\p{N}]+|:/gu) || [];
     return raw.map((piece) => {
       if (piece === ':') return { sym: ':', w: ':' };
@@ -30,8 +31,12 @@
   }
 
   // Junta palavras de número ("vinte e três", "trezentos e cinco") num único token numérico.
+  // Erros comuns do reconhecedor em números ("sinco", "quato", "dezasseis"): vira a forma certa antes de contar.
+  const NUMBER_ALIASES = { sinco: 'cinco', cinquo: 'cinco', cinko: 'cinco', quato: 'quatro', quatu: 'quatro', trez: 'tres', ses: 'seis',
+    sais: 'seis', oitu: 'oito', noves: 'nove', dezasseis: 'dezesseis', dezassete: 'dezessete', dezanove: 'dezenove', vint: 'vinte',
+    cinqüenta: 'cinquenta', cincoenta: 'cinquenta', sessentas: 'sessenta' };
   function readNumber(T, start) {
-    const word = (i) => (T[i] && T[i].n === undefined && !T[i].sym ? T[i].w : '');
+    const word = (i) => (T[i] && T[i].n === undefined && !T[i].sym ? (NUMBER_ALIASES[T[i].w] || T[i].w) : '');
     const first = word(start);
     if (first in ORDINALS) return { n: ORDINALS[first], next: start + 1, ord: true };
     // "um" e "uma" também são artigos: só contam como número depois de "capítulo" ou "versículo".
@@ -88,6 +93,32 @@
   NAMES.sort((a, b) => b.words.length - a.words.length);
   const FILLERS = new Set(['de', 'do', 'dos', 'da', 'aos', 'ao', 'a', 'carta', 'epistola', 'livro', 'o', 'os', 'sao', 'san', 'santo']);
 
+  // Aproximação fonética: "lukas", "mateu", "apocalise" e "genezis" chegam ao mesmo código que o nome certo.
+  const phon = (w) => w.replace(/h/g, '').replace(/k/g, 'c').replace(/y/g, 'i').replace(/z/g, 's').replace(/ss/g, 's')
+    .replace(/(.)\1/g, '$1').replace(/s$/, '').replace(/ao$|am$|au$/, 'ao').replace(/u$/, 'o');
+  function distance(a, b) {
+    if (Math.abs(a.length - b.length) > 1) return 2;
+    const row = Array.from({ length: b.length + 1 }, (_, j) => j);
+    for (let i = 1; i <= a.length; i++) {
+      let prev = row[0]; row[0] = i;
+      for (let j = 1; j <= b.length; j++) {
+        const keep = row[j];
+        row[j] = Math.min(row[j] + 1, row[j - 1] + 1, prev + (a[i - 1] === b[j - 1] ? 0 : 1));
+        prev = keep;
+      }
+    }
+    return row[b.length];
+  }
+  const FUZZY = NAMES.filter((n) => n.words.length === 1).map((n) => ({ ...n, key: phon(n.words[0]) }));
+  // Siglas só valem logo antes de um número, e só as que não se confundem com palavras comuns.
+  const ABBREVIATIONS = {
+    gn: 0, gen: 0, lv: 2, lev: 2, nm: 3, dt: 4, deu: 4, js: 5, jos: 5, jz: 6, rt: 7, rut: 7, sl: 18, pv: 19, ecl: 20, ct: 21, is: null, isa: 22,
+    jr: 23, jer: 23, lm: 24, lam: 24, ez: 25, eze: 25, dn: 26, dan: 26, ose: 27, jl: 28, joe: 28, abd: 30, jon: 31, mq: 32, miq: 32,
+    nau: 33, hc: 34, hab: 34, sf: 35, sof: 35, zc: 37, zac: 37, ml: 38, mt: 39, mat: 39, mc: 40, lc: 41, luc: 41, joa: 42, rm: 44, rom: 44,
+    gl: 47, gal: 47, ef: 48, efe: 48, fp: 49, fil: 49, tit: 55, heb: 57, hb: 57, tg: 58, tia: 58, jd: 64, jud: 64, ap: 65, apo: 65,
+  };
+  const FAMILY_ABBREVIATIONS = { sm: 'samuel', sa: 'samuel', rs: 'reis', cr: 'cronicas', co: 'corintios', ts: 'tessalonicenses', tm: 'timoteo', ti: 'timoteo',
+    pe: 'pedro', pd: 'pedro' };
   // Jó só vale com o acento falado/escrito; "jo" solto é ambíguo com João e não é aceito.
   function matchBookAt(T, i) {
     const t = T[i];
@@ -97,6 +128,20 @@
       if (name.words.every((w, k) => T[i + k] && T[i + k].n === undefined && !T[i + k].sym && T[i + k].w === w)) {
         return { ...name, len: name.words.length };
       }
+    }
+    const next = T[i + 1];
+    if (t.w in ABBREVIATIONS && ABBREVIATIONS[t.w] !== null && next && next.n !== undefined && t.w.length >= 2) {
+      return { bi: ABBREVIATIONS[t.w], len: 1, plain: true, fuzzy: true };
+    }
+    // "1 Co", "2 Tm": sigla de livro numerado, só depois do número do livro.
+    if (t.w in FAMILY_ABBREVIATIONS && next && next.n !== undefined && T[i - 1] && T[i - 1].n !== undefined) {
+      return { family: FAMILY_ABBREVIATIONS[t.w], words: [t.w], len: 1, fuzzy: true };
+    }
+    // Pronúncia ou transcrição aproximada: precisa de um número logo depois para valer.
+    if (t.w.length >= 4 && next && (next.n !== undefined || CAP.has(next.w))) {
+      const key = phon(t.w);
+      const near = FUZZY.filter((n) => n.key === key || (key.length >= 6 && distance(key, n.key) <= 1));
+      if (near.length === 1) return { ...near[0], len: 1, fuzzy: true };
     }
     return null;
   }
@@ -119,38 +164,90 @@
   }
 
   // ---------- Referência depois do livro ----------
-  const CAP = new Set(['capitulo', 'cap', 'capitulos']);
-  const VERSE = new Set(['versiculo', 'versiculos', 'verso', 'versos', 'v', 'vers']);
+  // "capítulo" e "versículo" também chegam como "capítulos", "versiculo" sem acento ou com uma letra trocada.
+  const marker = (exact, base) => ({ has: (w) => exact.includes(w) || (w.length >= 6 && distance(w, base) <= 1) });
+  const CAP = marker(['capitulo', 'cap', 'capitulos'], 'capitulo');
+  const VERSE = marker(['versiculo', 'versiculos', 'verso', 'versos', 'v', 'vers'], 'versiculo');
   const RANGE = new Set(['a', 'ao', 'ate']);
+  // Palavras que o pregador usa entre o livro, o capítulo e o versículo sem mudar a referência.
+  const LINK = new Set(['o', 'a', 'os', 'as', 'no', 'na', 'nos', 'em', 'de', 'do', 'da', 'dos', 'das', 'numero', 'n', 'ao', 'pelo', 'pela']);
+  const HESITATION = new Set(['eh', 'ah', 'ahn', 'hum', 'hm', 'hmm', 'tipo', 'assim', 'entao', 'ne', 'bom', 'bem', 'ai', 'la', 'pois', 'ora', 'olha', 'veja', 'vejam', 'ta']);
+  // Meio de frase ("a partir do", "acompanhe comigo o"): ignorado enquanto procura o versículo.
+  const FILLER = new Set([...LINK, ...HESITATION, 'partir', 'comecando', 'comeca', 'comecar', 'desde', 'acompanhe', 'acompanhem', 'acompanhando',
+    'comigo', 'conosco', 'vamos', 'ler', 'leia', 'leiam', 'leiamos', 'vejam', 'ver', 'ate', 'que', 'e', 'irmaos', 'irma', 'irmao', 'igreja',
+    'por', 'favor', 'gente', 'pessoal', 'quem', 'encontrou', 'achou', 'achar', 'encontrar', 'tem', 'temos', 'esta', 'estao', 'fica', 'ficamos',
+    'la', 'aqui', 'esse', 'este', 'essa', 'esta', 'texto', 'passagem', 'palavra', 'se', 'voces', 'voce', 'nos', 'seguinte', 'proximo']);
   // Número falado ou escrito no lugar i; o artigo "um/uma" só vale logo depois de "capítulo" ou "versículo".
   const numberAt = (T, i) => {
     const t = T[i];
     if (!t || t.n === undefined) return null;
-    if (t.article && !(i > 0 && (CAP.has(T[i - 1].w) || VERSE.has(T[i - 1].w) || T[i - 1].sym === ':'))) return null;
+    if (t.article) {
+      let k = i - 1;
+      while (k >= 0 && i - k <= 3 && isWord(T[k]) && LINK.has(T[k].w)) k--;
+      if (!(k >= 0 && (CAP.has(T[k].w) || VERSE.has(T[k].w) || T[k].sym === ':'))) return null;
+    }
     return t.n;
   };
+  const isWord = (t) => t && t.n === undefined && !t.sym;
+  // Depois do "um" vem outro número ou "versículo", com no máximo fala solta no meio: o "um" é o capítulo.
+  function reachesVerse(T, k) {
+    for (let guard = 0, first = k; guard < 7 && T[k]; guard++, k++) {
+      if (T[k].n !== undefined && (!T[k].article || k === first)) return true;
+      if (T[k].sym === ':') return true;
+      if (!isWord(T[k])) return false;
+      if (VERSE.has(T[k].w)) return true;
+      if (!FILLER.has(T[k].w)) return false;
+    }
+    return false;
+  }
+  // Lê "capítulo", o número do capítulo e, se vier, o do versículo ou intervalo. Procura o versículo mesmo
+  // com algumas palavras no meio ("capítulo cinco, acompanhe comigo o versículo quatro").
   function parseTail(T, from) {
-    let i = from, v1 = null, v2 = null, pendingVerse = false;
-    while (T[i] && T[i].n === undefined && (CAP.has(T[i].w) || ['o', 'no', 'de', 'numero', 'n'].includes(T[i].w))) i++;
-    const ch = numberAt(T, i);
+    let i = from, v1 = null, v2 = null, pendingVerse = false, explicit = 0;
+    for (let guard = 0; guard < 6 && isWord(T[i]) && (CAP.has(T[i].w) || LINK.has(T[i].w) || HESITATION.has(T[i].w) || T[i].w === 'e' || T[i].w === 'livro'); guard++) {
+      if (CAP.has(T[i].w)) explicit++;
+      i++;
+    }
+    // "Rute um cinco", "Isaías um verso um": o "um" é o capítulo quando vem seguido de outro número ou de "versículo".
+    const article = T[i] && T[i].article && reachesVerse(T, i + 1);
+    const ch = article ? T[i].n : numberAt(T, i);
     if (ch === null) return null;
     i++;
-    let j = i;
+    let j = i, verseMarked = false;
     if (T[j] && T[j].sym === ':') j++;
-    if (T[j] && T[j].n === undefined && T[j].w === 'e' && T[j + 1] && VERSE.has(T[j + 1].w)) j++; // "capítulo três e versículo dezesseis"
-    while (T[j] && T[j].n === undefined && (VERSE.has(T[j].w) || ['do', 'de', 'desde', 'dos', 'o', 'no', 'numero'].includes(T[j].w))) j++;
-    const first = numberAt(T, j);
-    if (first !== null) { v1 = first; i = j + 1; } else if (j > i && VERSE.has(T[j - 1].w)) pendingVerse = true;
-    if (v1 !== null) {
+    // Até 8 palavras de ligação; para no primeiro número, outro livro ou palavra que não seja fala solta.
+    for (let guard = 0; guard < 8 && isWord(T[j]); guard++) {
+      if (VERSE.has(T[j].w)) { verseMarked = true; break; }
+      if (!FILLER.has(T[j].w) || matchBookAt(T, j)) break;
+      j++;
+    }
+    if (verseMarked) {
+      explicit++;
+      j++;
+      while (isWord(T[j]) && (LINK.has(T[j].w) || VERSE.has(T[j].w) || HESITATION.has(T[j].w) || T[j].w === 'desde')) j++;
+      const first = numberAt(T, j);
+      if (first !== null) {
+        v1 = first; i = j + 1;
+        if (isWord(T[i]) && T[i].w === 'e' && numberAt(T, i + 1) === v1 + 1) { v2 = v1 + 1; i += 2; }
+      } else pendingVerse = true;
+    } else {
+      // Sem a palavra "versículo": "Lucas 5 4", "Lucas 5 e 4", "Lucas 5:4".
+      let k = i;
+      if (T[k] && T[k].sym === ':') k++;
+      while (isWord(T[k]) && (T[k].w === 'e' || HESITATION.has(T[k].w) || ['do', 'de', 'desde'].includes(T[k].w))) k++;
+      const bare = T[k] && T[k].article && ((T[k - 1] && (T[k - 1].n !== undefined || (T[k - 1].w === 'e' && T[k - 2] && T[k - 2].n !== undefined))) || (T[k + 1] && RANGE.has(T[k + 1].w))) ? T[k].n : numberAt(T, k);
+      if (bare !== null) { v1 = bare; i = k + 1; }
+    }
+    if (v1 !== null && v2 === null) {
       let r = i;
-      if (T[r] && T[r].n === undefined && RANGE.has(T[r].w)) {
+      if (isWord(T[r]) && RANGE.has(T[r].w)) {
         r++;
-        while (T[r] && T[r].n === undefined && (['o', 'ao', 'versiculo', 'verso'].includes(T[r].w))) r++;
+        while (isWord(T[r]) && (['o', 'ao', 'versiculo', 'verso'].includes(T[r].w))) r++;
         const last = numberAt(T, r);
         if (last !== null) { v2 = last; i = r + 1; }
       }
     }
-    return { ch, v1, v2, end: i, pendingVerse };
+    return { ch, v1, v2, end: i, pendingVerse, explicit };
   }
 
   const NEGATORS = new Set(['nao', 'nunca', 'jamais', 'evite', 'evitem', 'sem', 'ninguem']);
@@ -165,19 +262,33 @@
       if (!hit) continue;
       const book = resolveBook(T, i, hit);
       if (!book) return { anchor: i, intent: { type: 'none', reason: 'book-ambiguous' } };
-      let tail = parseTail(T, i + hit.len);
+      // Repetição ("Lucas, Lucas cinco") e hesitação entre o livro e o resto não mudam a referência.
+      let len = hit.len;
+      const LEAD_IN = ['evangelho', 'segundo', 'carta', 'livro', 'de', 'do', 'da', 'dos', 'aos', 'ao', 'epistola', 'o'];
+      for (;;) {
+        let skip = 0;
+        while (T[i + len + skip] && ((isWord(T[i + len + skip]) && LEAD_IN.includes(T[i + len + skip].w)) || T[i + len + skip].ord) && skip < 3) skip++;
+        const again = matchBookAt(T, i + len + skip);
+        if (!again || !(again.bi === book.bi || again.family === hit.family)) break;
+        len += skip + again.len;
+      }
+      // "Primeira de Samuel, primeira de Samuel": a mesma sequência (com o número) dita duas vezes.
+      const seq = T.slice(book.start, i + len).map((t) => t.w);
+      if (seq.length > 1 && seq.every((w, k) => T[i + len + k] && T[i + len + k].w === w)) len += seq.length;
+      let tail = parseTail(T, i + len);
       if (ONE_CHAPTER.has(book.bi)) {
-        const at = i + hit.len, verse = T[at] && T[at].n === undefined && VERSE.has(T[at].w) ? numberAt(T, at + 1) : null;
+        const at = i + len, verse = T[at] && T[at].n === undefined && VERSE.has(T[at].w) ? numberAt(T, at + 1) : null;
         if (verse !== null) tail = { ch: 1, v1: verse, v2: null, end: at + 2, pendingVerse: false };
         else if (tail && tail.v1 === null && !tail.pendingVerse && tail.ch > 1) tail = { ...tail, ch: 1, v1: tail.ch };
       }
-      if (!tail) return { anchor: book.start, intent: { type: 'incomplete', what: 'chapter', bi: book.bi }, end: i + hit.len };
+      if (!tail) return { anchor: book.start, intent: { type: 'incomplete', what: 'chapter', bi: book.bi }, end: i + len };
       const ref = { bi: book.bi, ch: tail.ch, v1: tail.v1, v2: tail.v2, hasCh: true };
-      return {
-        anchor: book.start, end: tail.end,
-        intent: tail.v1 === null && tail.pendingVerse ? { type: 'incomplete', what: 'verse', ref }
-          : { type: 'bible', ref, scope: tail.v1 === null ? 'chapter' : 'verse' },
-      };
+      // Confiança: nome aproximado ou sigla, e número solto sem "capítulo"/"versículo", pedem confirmação.
+      const confidence = Math.max(0, 1 - (hit.fuzzy ? 0.35 : 0) - (tail.explicit ? 0 : 0.1) - (negated(T, book.start) ? 0.5 : 0));
+      const base = tail.v1 === null && tail.pendingVerse ? { type: 'incomplete', what: 'verse', ref }
+        : { type: 'bible', ref, scope: tail.v1 === null ? 'chapter' : 'verse' };
+      const outside = T.length - (tail.end - book.start);
+      return { anchor: book.start, end: tail.end, intent: { ...base, confidence, ...(confidence < 0.7 ? { uncertain: true } : {}), bare: !tail.explicit && outside > 2 } };
     }
     return null;
   }
@@ -406,6 +517,9 @@
       else if (!result.unchanged) { intent = result.intent; corrected = true; }
     }
     const cue = T.some((t) => CUES.has(t.w));
+    // Livro e número no meio de uma conversa, sem "capítulo", "versículo" nem pedido ("vamos abrir"): só com confirmação.
+    if (intent.bare && !cue && !intent.uncertain) { intent = { ...intent, uncertain: true, confidence: Math.min(intent.confidence, 0.6) }; }
+    delete intent.bare;
     return { ...intent, cue, ...(corrected ? { corrected: true } : {}), ...(uncertain ? { uncertain: true } : {}) };
   }
 
@@ -419,5 +533,16 @@
     return map;
   }
 
-  H.nlu = { parse, tokenize, numberize, titleIndex, norm };
+  // Fala que é só um número ("dezesseis", "versículo dezesseis", "do quatro ao sete"): o versículo que faltava
+  // depois de um livro e capítulo ditos antes. Devolve null se houver qualquer outra coisa na frase.
+  function bareVerse(text) {
+    const T = numberize(tokenize(text));
+    const numbers = T.filter((t) => t.n !== undefined);
+    if (!numbers.length || numbers.length > 2) return null;
+    if (!T.every((t) => t.n !== undefined || VERSE.has(t.w) || LINK.has(t.w) || HESITATION.has(t.w) || RANGE.has(t.w) || t.w === 'e' || t.w === 'desde')) return null;
+    if (numbers.length === 2 && !T.some((t) => RANGE.has(t.w))) return null;
+    return { v1: numbers[0].n, v2: numbers.length > 1 ? numbers[1].n : null };
+  }
+
+  H.nlu = { parse, tokenize, numberize, titleIndex, norm, bareVerse };
 })();
