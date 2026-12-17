@@ -234,6 +234,29 @@ class InterpretationTest(VoiceCase):
             with self.subTest(text):
                 self.assertEqual(self.ref(text), expected)
 
+    def test_spoken_references_the_recognizer_phrases_loosely(self):
+        cases = {
+            'João capítulo três e versículo dezesseis': (42, 3, 16, None),
+            'Hebreus onze e verso um': (57, 11, 1, None),
+            'Judas 24': (64, 1, 24, None),
+            'Judas versículo vinte e quatro': (64, 1, 24, None),
+            'Filemom seis': (56, 1, 6, None),
+            'Obadias 3': (30, 1, 3, None),
+            'Terceira João 4': (63, 1, 4, None),
+            'Judas capítulo um versículo três': (64, 1, 3, None),
+            'ebreus 10 19': (57, 10, 19, None),
+            'Efésio 2 8': (48, 2, 8, None),
+            'Filipense 4 13': (49, 4, 13, None),
+            'Coríntio 13 4': None,
+            'Primeiro Coríntio 13 4': (45, 13, 4, None),
+        }
+        for text, expected in cases.items():
+            with self.subTest(text):
+                if expected is None:
+                    self.assertIn(self.parse(text)['type'], ('none', 'incomplete'))
+                else:
+                    self.assertEqual(self.ref(text), expected)
+
     def test_similar_books_are_told_apart(self):
         cases = {
             'Jó capítulo três verso dezesseis': (17, 3, 16, None),

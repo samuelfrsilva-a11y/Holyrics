@@ -70,7 +70,7 @@
   // Nomes falados (sem acento). Livros numerados entram pela família, que escolhe o livro pelo ordinal.
   const FAMILIES = {
     samuel: [8, 9], reis: [10, 11], cronicas: [12, 13], corintios: [45, 46], tessalonicenses: [51, 52],
-    timoteo: [53, 54], pedro: [59, 60], joao: [42, 61, 62, 63],
+    timoteo: [53, 54], corintio: [45, 46], tessalonicense: [51, 52], pedro: [59, 60], joao: [42, 61, 62, 63],
   };
   const PLAIN = [
     [0, 'genesis'], [1, 'exodo'], [2, 'levitico'], [3, 'numeros'], [4, 'deuteronomio'], [5, 'josue'], [6, 'juizes'], [7, 'rute'],
@@ -80,7 +80,7 @@
     [30, 'obadias'], [30, 'abdias'], [31, 'jonas'], [32, 'miqueias'], [32, 'miqueas'], [33, 'naum'], [34, 'habacuque'],
     [35, 'sofonias'], [36, 'ageu'], [37, 'zacarias'], [38, 'malaquias'], [39, 'mateus'], [40, 'marcos'], [41, 'lucas'],
     [43, 'atos'], [43, 'atos dos apostolos'], [44, 'romanos'], [47, 'galatas'], [48, 'efesios'], [49, 'filipenses'],
-    [50, 'colossenses'], [55, 'tito'], [56, 'filemom'], [56, 'filemon'], [57, 'hebreus'], [58, 'tiago'], [64, 'judas'],
+    [48, 'efesio'], [49, 'filipense'], [50, 'colossenses'], [57, 'ebreus'], [55, 'tito'], [56, 'filemom'], [56, 'filemon'], [57, 'hebreus'], [58, 'tiago'], [64, 'judas'],
     [65, 'apocalipse'],
   ];
   const NAMES = PLAIN.map(([bi, name]) => ({ bi, words: name.split(' ') }));
@@ -137,6 +137,7 @@
     i++;
     let j = i;
     if (T[j] && T[j].sym === ':') j++;
+    if (T[j] && T[j].n === undefined && T[j].w === 'e' && T[j + 1] && VERSE.has(T[j + 1].w)) j++; // "capítulo três e versículo dezesseis"
     while (T[j] && T[j].n === undefined && (VERSE.has(T[j].w) || ['do', 'de', 'desde', 'dos', 'o', 'no', 'numero'].includes(T[j].w))) j++;
     const first = numberAt(T, j);
     if (first !== null) { v1 = first; i = j + 1; } else if (j > i && VERSE.has(T[j - 1].w)) pendingVerse = true;
@@ -156,13 +157,20 @@
   const negated = (T, anchor) => T.slice(Math.max(0, anchor - 4), anchor).some((t) => NEGATORS.has(t.w));
 
   // ---------- Cada tipo de comando ----------
+  // Obadias, Filemom, 2 João, 3 João e Judas têm um capítulo só: "Judas 24" é o versículo 24 do capítulo 1.
+  const ONE_CHAPTER = new Set([30, 56, 62, 63, 64]);
   function findBible(T) {
     for (let i = 0; i < T.length; i++) {
       const hit = matchBookAt(T, i);
       if (!hit) continue;
       const book = resolveBook(T, i, hit);
       if (!book) return { anchor: i, intent: { type: 'none', reason: 'book-ambiguous' } };
-      const tail = parseTail(T, i + hit.len);
+      let tail = parseTail(T, i + hit.len);
+      if (ONE_CHAPTER.has(book.bi)) {
+        const at = i + hit.len, verse = T[at] && T[at].n === undefined && VERSE.has(T[at].w) ? numberAt(T, at + 1) : null;
+        if (verse !== null) tail = { ch: 1, v1: verse, v2: null, end: at + 2, pendingVerse: false };
+        else if (tail && tail.v1 === null && !tail.pendingVerse && tail.ch > 1) tail = { ...tail, ch: 1, v1: tail.ch };
+      }
       if (!tail) return { anchor: book.start, intent: { type: 'incomplete', what: 'chapter', bi: book.bi }, end: i + hit.len };
       const ref = { bi: book.bi, ch: tail.ch, v1: tail.v1, v2: tail.v2, hasCh: true };
       return {
