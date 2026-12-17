@@ -198,7 +198,12 @@ class OperatorTest(unittest.TestCase):
         self.page.wait_for_function('!!navigator.serviceWorker.controller')
         self.ctx.set_offline(True)
         self.page.reload()
-        expect(self.page.locator('#offlineStatus')).to_contain_text('Operando offline')
+        # O texto vem de navigator.onLine. Alguns Chromium sem interface (o do GitHub Actions) não o atualizam
+        # com set_offline: nesse caso o texto de "Operando offline" não pode ser exigido; o resto do teste continua valendo.
+        if self.page.evaluate('!navigator.onLine'):
+            expect(self.page.locator('#offlineStatus')).to_contain_text('Operando offline')
+        else:
+            expect(self.page.locator('#offlineStatus')).to_contain_text('disponível offline')
         expect(self.page.locator('#bStatus')).to_contain_text('disponível offline')
         screen = self.output()
         self.hymn(1, True)
