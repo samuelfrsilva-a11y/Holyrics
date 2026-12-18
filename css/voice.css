@@ -19,9 +19,6 @@
 .voice button { min-height: 32px; font-size: 13px; padding: 0 12px; }
 .voice select { min-height: 32px; max-width: 250px; font-size: 13px; background: #fff; }
 .voice select:disabled { background: #e8ecef; color: var(--muted); }
-.voice .seg { background: #fff; }
-.voice .seg button[aria-pressed='true'] { background: var(--accent-strong); color: #fff; }
-.voice .seg button:disabled { opacity: 0.5; }
 .voice .ck { display: inline-flex; align-items: center; gap: 6px; }
 .vfield { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 600; color: var(--text-2); }
 .vnote { margin: 0; font-size: 12px; color: var(--muted); }
@@ -55,16 +52,12 @@
 .vheard span { color: var(--muted); font-weight: 600; }
 .vheard q { color: var(--text); font-style: italic; quotes: none; }
 
-.vproposal {
-  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 8px 12px;
-  border: 2px solid var(--gold); border-radius: 8px; background: #fff8e6; color: var(--text);
-}
-.vproposal:focus-visible { outline: 3px solid #398ab3; outline-offset: 2px; }
-.vp-text { flex: 1 1 280px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.vp-text b { font-size: 15px; }
-.vp-text span { max-height: 3.2em; overflow: hidden; color: var(--text-2); }
-.vp-text em { font-style: normal; color: #6b4a0c; font-weight: 600; }
-.vproposal small { color: var(--muted); }
+.vfix { padding: 8px 12px; border: 1px solid var(--line, rgba(0,0,0,.2)); border-radius: 8px; background: #fff; }
+.vfix q { quotes: none; font-style: italic; color: var(--text); font-weight: 400; }
+.vfix input { min-width: 220px; }
+.vadvanced { font-size: 13px; }
+.vadvanced summary { cursor: pointer; color: var(--text-2); font-weight: 600; padding: 2px 0; }
+.vadvanced[open] summary { margin-bottom: 6px; }
 
 .vfoot { font-size: 12px; color: var(--muted); }
 .vfoot .vhist { margin-left: auto; }

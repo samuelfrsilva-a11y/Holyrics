@@ -15,7 +15,7 @@ BATCH = """(texts) => texts.map((t) => {
   const i = H.nlu.parse(t);
   const ms = performance.now() - t0;
   const ref = i.ref || null;
-  return { type: i.type, ref: ref && [ref.bi, ref.ch, ref.v1 ?? null, ref.v2 ?? null], uncertain: !!i.uncertain, ms };
+  return { type: i.type, ref: ref && [ref.bi, ref.ch, ref.v1 ?? null, ref.v2 ?? null], number: i.number ?? null, uncertain: !!i.uncertain, ms };
 })"""
 
 
@@ -50,6 +50,60 @@ class CorpusTest(VoiceCase):
         self.assertLess(len(wrong), 1, wrong[:5])
         self.assertGreaterEqual(hits / len(cases), 0.995, misses[:8])
         self.assertLess(times[int(len(times) * 0.99)], 5)
+
+    def test_all_640_hymns_are_found_and_never_taken_for_a_chapter(self):
+        cases = corpus.hymn_cases()
+        results = self.run_batch([c[0] for c in cases])
+        wrong = [(c[0], c[1], r['type'], r.get('number')) for c, r in zip(cases, results) if not (r['type'] == 'harpa' and r['number'] == c[1])]
+        numbers = {c[1] for c in cases}
+        print(f'\n[texto] {len(cases)} frases pedindo hinos ({len(numbers)} hinos diferentes): {len(cases) - len(wrong)} certas ({100 * (len(cases) - len(wrong)) / len(cases):.2f}%)')
+        self.assertEqual(len(numbers), 640)
+        self.assertEqual(wrong[:6], [])
+
+    def test_a_whole_service_mixing_verses_hymns_and_small_talk(self):
+        results = self.page.evaluate("""(texts) => texts.map((t) => { const i = H.nlu.parse(t); return { type: i.type, ref: i.ref ? [i.ref.bi, i.ref.ch, i.ref.v1 ?? null] : null, number: i.number ?? null, uncertain: !!i.uncertain }; })""",
+                                     [c[0] for c in corpus.SERVICE])
+        for (text, expected), got in zip(corpus.SERVICE, results):
+            with self.subTest(text):
+                if expected is None:
+                    self.assertNotIn(got['type'], ('bible', 'harpa'), got)
+                elif expected[0] == 'harpa':
+                    self.assertEqual((got['type'], got['number']), ('harpa', expected[1]))
+                else:
+                    self.assertEqual((got['type'], got['ref']), ('bible', list(expected[1:])))
+
+    def test_collective_learning_generalises_to_other_voices_without_false_matches(self):
+        import random
+        rng = random.Random(3)
+        swap = {'z': 's', 'ç': 's', 'ss': 's'}
+        lessons, probes, other = [], [], []
+        for k in range(120):
+            bi = rng.randrange(66)
+            name = rng.choice(corpus.BOOKS[bi][2]).split()[-1]
+            ch, v = rng.randint(1, corpus.BOOKS[bi][1]), rng.randint(1, 25)
+            heard = f'{name.lower().replace("z", "s")}x {corpus.words(ch).replace("z", "s")} {corpus.words(v).replace("z", "s")}'.replace('ex ', 'e ')
+            lessons.append((heard, bi, ch, v))
+            # Outra voz, mesma confusão do reconhecedor, com palavras em volta.
+            probes.append((rng.choice(['', 'irmãos vamos abrir em ', 'agora ', 'abram em ']) + heard + rng.choice(['', ' por favor', ' amém']), bi, ch, v))
+        result = self.page.evaluate("""({ lessons, probes, negatives }) => {
+          H.voiceLearn.clear();
+          for (const [text, bi, ch, v] of lessons) H.voiceLearn.learnPhrase(text, { type: 'bible', ref: { bi, ch, v1: v, v2: null } }, 2);
+          let hit = 0, wrong = 0;
+          for (const [text, bi, ch, v] of probes) {
+            const m = H.voiceLearn.match([text]);
+            if (m && m.ref.bi === bi && m.ref.ch === ch && m.ref.v1 === v) hit++; else if (m) wrong++;
+          }
+          let false_ = 0;
+          for (const t of negatives) if (H.voiceLearn.match([t])) false_++;
+          const stats = H.voiceLearn.stats();
+          H.voiceLearn.clear();
+          return { hit, wrong, false_, stats };
+        }""", {'lessons': lessons, 'probes': probes, 'negatives': corpus.NEGATIVES})
+        print(f'\n[aprendizado] {len(lessons)} correções, {len(probes)} falas de "outras vozes": {result["hit"]} reconhecidas ({100 * result["hit"] / len(probes):.1f}%), '
+              f'{result["wrong"]} trocadas, {result["false_"]} falsos positivos em {len(corpus.NEGATIVES)} conversas')
+        self.assertGreaterEqual(result['hit'] / len(probes), 0.9)
+        self.assertEqual(result['false_'], 0)
+        self.assertLessEqual(result['wrong'], 1)
 
     def test_misheard_names_and_numbers_still_find_the_verse(self):
         cases = corpus.noisy_cases()
@@ -142,8 +196,6 @@ class FragmentedSpeechTest(VoiceCase):
         self.utter('Vamos abrir em João capítulo três', wait=4000)
         self.expect_shown('João 3:1')
         self.utter('versículo dezesseis', wait=4000)
-        self.expect_proposal('João 3:16')
-        self.page.keyboard.press('Enter')
         self.expect_shown('João 3:16')
 
     def test_a_lone_number_long_after_the_chapter_is_ignored(self):

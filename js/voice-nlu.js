@@ -317,9 +317,11 @@
     while (T[k] && T[k].n === undefined && ['de', 'do', 'da', 'numero', 'n', 'o', 'a', 'no', 'na', 'crista', 'cristao', 'cristas'].includes(T[k].w)) k++;
     return T[k] && T[k].n !== undefined ? { number: T[k].n, end: k + 1 } : null;
   }
+  const SING = new Set(['cantar', 'cantemos', 'louvar', 'louvemos', 'entoar', 'entoemos', 'cantaremos', 'louvaremos']);
+  const SING_GLUE = new Set(['o', 'a', 'com', 'hino', 'numero', 'n', 'de', 'do', 'da', 'no', 'na', 'agora', 'vamos', 'mais', 'proximo']);
   function findHarpa(T, titles) {
     for (let i = 0; i < T.length; i++) {
-      if (T[i].w === 'harpa' || T[i].w === 'hino' || T[i].w === 'hinos') {
+      if (['harpa', 'harpas', 'hino', 'hinos', 'hinario'].includes(T[i].w)) {
         const found = hymnNumber(T, i + 1);
         if (found) return { anchor: i, end: found.end, intent: { type: 'harpa', number: found.number, via: 'number' } };
       }
@@ -328,6 +330,16 @@
         const next = T[i + 1], after = T[i + 2];
         if (next && ['da', 'na', 'de'].includes(next.w) && after && after.w === 'harpa') {
           return { anchor: i, end: i + 3, intent: { type: 'harpa', number: T[i].n, via: 'number' } };
+        }
+      }
+    }
+    // "Vamos louvar o 212": verbo de canto e um número solto, sem livro da Bíblia na frase, é número de hino.
+    if (!T.some((t, k) => matchBookAt(T, k))) {
+      for (let i = 0; i < T.length; i++) {
+        if (!SING.has(T[i].w)) continue;
+        for (let k = i + 1; k < Math.min(T.length, i + 5); k++) {
+          if (T[k].n !== undefined && !T[k].ord && (!T[k].article || (k === T.length - 1 && T[k - 1].w === 'o'))) return { anchor: i, end: k + 1, intent: { type: 'harpa', number: T[k].n, via: 'number' } };
+          if (T[k].n === undefined && !SING_GLUE.has(T[k].w)) break;
         }
       }
     }
@@ -544,5 +556,17 @@
     return { v1: numbers[0].n, v2: numbers.length > 1 ? numbers[1].n : null };
   }
 
-  H.nlu = { parse, tokenize, numberize, titleIndex, norm, bareVerse };
+  // Frase que parece uma tentativa de referência (livro, "capítulo", "versículo" ou hino), entendida ou não.
+  function looksLikeReference(text) {
+    const T = numberize(tokenize(text));
+    const hasNumber = T.some((t) => t.n !== undefined);
+    const marker = T.some((t) => t.n === undefined && !t.sym && (CAP.has(t.w) || VERSE.has(t.w)));
+    const book = T.some((t, i) => matchBookAt(T, i));
+    const hymn = T.some((t) => ['harpa', 'harpas', 'hino', 'hinos'].includes(t.w));
+    return (book && (hasNumber || marker)) || (marker && hasNumber) || (hymn && hasNumber);
+  }
+  // Palavras da fala em forma fonética, para comparar com o que já foi corrigido pelo operador.
+  const keyTokens = (text) => tokenize(text).filter((t) => !t.sym).map((t) => (t.n !== undefined ? String(t.n) : phon(t.w))).filter(Boolean);
+
+  H.nlu = { parse, tokenize, numberize, titleIndex, norm, bareVerse, looksLikeReference, keyTokens, distance };
 })();

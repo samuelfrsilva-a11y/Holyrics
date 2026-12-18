@@ -184,3 +184,38 @@ NEGATIVES = [
     'O versículo de ontem foi lindo', 'O capítulo anterior fala de amor', 'Paulo escreveu aos romanos quando estava preso',
     'Em Atos dos Apóstolos a igreja cresceu', 'Marcos e Lucas estavam juntos às oito da noite', 'Tiago, venha cá, são dez para as nove',
 ]
+
+
+HYMN_TEMPLATES = [
+    'Vamos cantar o hino {n} da Harpa Cristã', 'Abram suas harpas no número {n}', 'Vamos louvar com o hino de número {n}',
+    'Harpa Cristã {n}', 'hino {n}', 'Cantemos o hino número {n}', 'Louvemos o {n} da harpa', 'vamos cantar o {n}',
+    'Irmãos, abram na Harpa, hino {n}, vamos todos juntos', 'Agora o hino {n} da Harpa Cristã, em pé',
+]
+
+
+def hymn_cases(seed=5, total=640):
+    """Os 640 hinos, cada um dito de formas diferentes (algarismos ou por extenso)."""
+    rng = random.Random(seed)
+    out = []
+    for n in range(1, total + 1):
+        for template in rng.sample(HYMN_TEMPLATES, 6):
+            out.append((template.format(n=str(n) if rng.random() < 0.4 else words(n)), n))
+    return out
+
+
+# Roteiro de um culto: (fala, esperado). esperado = ('bible', bi, ch, v1) | ('harpa', n) | None (nada deve ser projetado).
+SERVICE = [
+    ('Bom dia irmãos, a paz do Senhor', None),
+    ('Vamos cantar o hino 15 da Harpa Cristã', ('harpa', 15)),
+    ('Agora em pé, vamos todos juntos', None),
+    ('Vamos abrir em Lucas 12 versículo 4', ('bible', 41, 12, 4)),
+    ('Marcos tem cinco filhos', None),
+    ('Abram suas harpas no número 25', ('harpa', 25)),
+    ('Agora vamos para João 3 e 16', ('bible', 42, 3, 16)),
+    ('Vamos louvar com o hino de número 212', ('harpa', 212)),
+    ('Temos quinze visitantes hoje', None),
+    ('Salmo 23', ('bible', 18, 23, None)),
+    ('Cantemos o 640', ('harpa', 640)),
+    ('O culto de domingo começa às dezoito horas', None),
+    ('Hino 641', ('harpa', 641)),
+]

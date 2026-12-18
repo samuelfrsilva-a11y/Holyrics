@@ -255,50 +255,42 @@
   <div class="voice-row">
     <div id="vState" class="vstate" data-state="off" role="status" aria-live="polite"><svg id="vStateIcon" class="ico" aria-hidden="true"><use href="#i-mic-off"/></svg><b id="vStateText">Desligado</b><span id="vStateDetail"></span></div>
     <label class="vfield">Modo de escuta
-      <select id="vMode"><option value="manual">Manual</option><option value="smart">Inteligente</option><option value="sermon">Pregação</option><option value="harpa">Harpa Cristã</option></select></label>
-    <div class="vfield">Destino da ação
-      <div class="seg" id="vDest" role="group" aria-label="Destino da ação"><button type="button" data-d="confirm" aria-pressed="true">Conferir antes</button><button type="button" data-d="auto" aria-pressed="false" disabled>Projetar automaticamente</button></div></div>
+      <select id="vMode"><option value="manual">Manual</option><option value="smart">Inteligente</option></select></label>
     <button type="button" id="vToggle" class="primary" disabled aria-describedby="vNotice">Ligar escuta</button>
     <button type="button" id="vPause" disabled>Pausar</button>
-    <label class="ck" id="vReadLabel" hidden><input type="checkbox" id="vRead" disabled> Acompanhar a leitura</label>
-    <label class="ck" id="vSingLabel" hidden><input type="checkbox" id="vSing" disabled> Acompanhar o canto</label>
     <button type="button" id="vCollapse" class="ghost icon" aria-label="Recolher o painel de voz" title="Recolher"><svg class="ico"><use href="#i-minus"/></svg></button>
   </div>
   <div class="voice-row">
-    <label class="vfield">Entrada de áudio <select id="vDevice" aria-describedby="vRoute"><option value="">Entrada padrão do navegador</option></select></label>
-    <label class="vfield">Canal <select id="vChannel" disabled title="O reconhecimento de voz do navegador só usa a entrada padrão, sem escolha de canal."><option>Mistura (padrão)</option></select></label>
-    <button type="button" id="vTest" disabled>Testar entrada</button>
     <div id="vMeter" class="vmeter" data-state="idle" role="img" aria-label="Nível do sinal de entrada">
       <span id="vMeterTitle" class="sr-only">Nível de entrada</span>
       <div class="bar"><i id="vBarL"></i></div><div class="bar"><i id="vBarR"></i></div></div>
     <span id="vLevel" data-state="idle">Medidor desligado</span>
-  </div>
-  <div class="voice-row">
-    <label class="vfield">Voz de quem lê <select id="vProfile"><option value="">Voz padrão</option></select></label>
-    <button type="button" id="vProfNew">Novo perfil</button>
-    <button type="button" id="vTrain" disabled>Treinar</button>
-    <button type="button" id="vProfDel" disabled>Apagar perfil</button>
-    <span id="vProfNote" class="vnote">O perfil guarda só palavras que o reconhecedor costuma errar com esta voz. Nenhum áudio é gravado.</span>
-  </div>
-  <div id="vTraining" class="vproposal" role="group" aria-label="Treino de voz" hidden>
-    <div class="vp-text"><b>Leia em voz alta, no ritmo de sempre:</b><span id="vTrainText"></span><em id="vTrainHeard"></em></div>
-    <button type="button" id="vTrainDone" class="primary">Concluir treino</button>
-    <button type="button" id="vTrainCancel">Cancelar</button>
-  </div>
-  <p id="vRoute" class="vnote"></p>
-  <div class="voice-row vfoot">
-    <p id="vNotice" class="vnote" hidden>Ao ligar, o Chrome ou o Edge podem enviar o áudio a um serviço online de reconhecimento de voz. Nada é gravado nem guardado por este painel.</p>
-    <div class="vheard" id="vHeardBox" hidden><span>Ouvido:</span> <q id="vHeard">—</q></div>
     <span id="vReadState" class="vnote"></span>
+  </div>
+  <div class="voice-row vfoot">
+    <div class="vheard" id="vHeardBox" hidden><span>Ouvido:</span> <q id="vHeard">—</q></div>
+    <button type="button" id="vFixOpen" class="ghost" hidden>Corrigir</button>
     <span id="vNote" role="status"></span>
+  </div>
+  <form id="vFix" class="voice-row vfix" hidden>
+    <label class="vfield">O sistema ouviu: <q id="vFixHeard"></q></label>
+    <label class="vfield">Referência correta <input id="vFixInput" autocomplete="off" placeholder="Ex.: Lucas 12:4 ou Harpa 15"></label>
+    <button type="submit" id="vFixApply" class="primary">Corrigir e projetar</button>
+    <button type="button" id="vFixCancel">Cancelar</button>
+  </form>
+  <div class="voice-row vfoot">
     <span class="vhist">Histórico: <span id="vHistory"></span> <button type="button" id="vHistoryClear" class="ghost" hidden>Limpar</button></span>
   </div>
-  <div id="vProposal" class="vproposal" tabindex="0" role="group" aria-label="Proposta reconhecida" hidden>
-    <div class="vp-text"><b id="vProposalLabel"></b><span id="vProposalDetail"></span><em id="vProposalWhy" hidden></em></div>
-    <button type="button" id="vConfirm" class="primary">Projetar</button>
-    <button type="button" id="vCancel">Cancelar</button>
-    <small>Enter confirma · Esc cancela</small>
-  </div>
+  <p id="vNotice" class="vnote" hidden>Ao ligar, o Chrome ou o Edge podem enviar o áudio a um serviço online de reconhecimento de voz. Nada é gravado nem guardado por este painel.</p>
+  <details id="vAdvanced" class="vadvanced">
+    <summary>Configurações avançadas de áudio</summary>
+    <div class="voice-row">
+      <label class="vfield">Entrada de áudio <select id="vDevice" aria-describedby="vRoute"><option value="">Entrada padrão do navegador</option></select></label>
+      <label class="vfield">Canal <select id="vChannel" disabled title="O reconhecimento de voz do navegador só usa a entrada padrão, sem escolha de canal."><option>Mistura (padrão)</option></select></label>
+      <button type="button" id="vTest" disabled>Testar entrada</button>
+    </div>
+    <p id="vRoute" class="vnote"></p>
+  </details>
 </section>
       </div>
     </section>
@@ -321,7 +313,7 @@
 <script src="js/voice-nlu.js"></script>
 <script src="js/voice-speech.js"></script>
 <script src="js/voice-audio.js"></script>
-<script src="js/voice-profile.js"></script>
+<script src="js/voice-learn.js"></script>
 <script src="js/voice-follow.js"></script>
 <script src="js/voice.js"></script>
 <script src="js/bible.js"></script>

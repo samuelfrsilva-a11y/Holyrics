@@ -12,7 +12,7 @@
   const near = (a, b) => a === b
     || (Math.min(a.length, b.length) >= 5 && Math.abs(a.length - b.length) <= 1 && distance(a, b) <= 1)
     || (Math.min(a.length, b.length) >= 4 && sound(a) === sound(b))
-    || H.voiceProfile.same(a, b);
+    || H.voiceLearn.same(a, b);
   function distance(a, b) {
     let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
     for (let i = 1; i <= a.length; i++) {
@@ -87,7 +87,7 @@
       quiet = setTimeout(() => { quiet = null; if (on && state === 'following') change('paused', 'silence'); }, SILENCE_MS);
     };
     const need = (verse) => Math.min(3, verse.length);
-    // Cada versículo concluído ensina ao perfil ativo como esta voz é reconhecida.
+    // Cada versículo concluído ensina à memória coletiva como o reconhecedor costuma errar.
     const learn = (heard, verse) => { if (api.learn && verse.length) api.learn(heard, verse, near); };
 
     // Se o que se ouve bate melhor com outra edição (no versículo atual ou nos dois seguintes), troca já.

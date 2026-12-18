@@ -163,15 +163,14 @@ class VoiceCase(unittest.TestCase):
         if not self.page.locator('#voicePanel').is_visible():
             self.page.click('#btnVoice')
         expect(self.page.locator('#voicePanel')).to_be_visible()
+        self.page.evaluate("document.getElementById('vAdvanced').open = true")  # as configurações de áudio ficam recolhidas por padrão
 
     def listen(self, mode='smart', auto=False):
+        """Liga a escuta no modo Inteligente (o único com microfone); os argumentos ficam por compatibilidade."""
         self.open_panel()
-        self.page.select_option('#vMode', mode)
+        self.page.select_option('#vMode', 'smart')
         self.page.click('#vToggle')
         expect(self.page.locator('#vState')).to_have_attribute('data-state', 'listening')
-        if auto:
-            self.page.click('#vDest [data-d="auto"]')
-            expect(self.page.locator('#vDest [data-d="auto"]')).to_have_attribute('aria-pressed', 'true')
 
     def say(self, text, final=True, index=None):
         self.assertTrue(self.page.evaluate('([t, f, i]) => __sr.say(t, f, i)', [text, final, index]), 'nenhuma sessão de reconhecimento ativa')
@@ -190,9 +189,8 @@ class VoiceCase(unittest.TestCase):
     def proposal(self):
         return self.page.evaluate('H.voice.snapshot().proposal')
 
-    def expect_proposal(self, label):
-        expect(self.page.locator('#vProposalLabel')).to_have_text(label)
-        expect(self.page.locator('#vProposal')).to_be_visible()
+    def expect_history(self, label):
+        expect(self.page.locator('#vHistory')).to_contain_text(label)
 
     def expect_shown(self, label):
         expect(self.screen.locator('.ref')).to_contain_text(label)
@@ -350,20 +348,15 @@ class VoiceFlowTest(VoiceCase):
         expect(self.page.locator('#vStateText')).to_have_text('Ouvindo')
         self.assertEqual(self.page.evaluate('__sr.starts'), 1)
 
-    def test_check_before_projecting_is_the_default(self):
+    def test_smart_mode_projects_by_itself_and_has_no_confirmation_step(self):
         self.listen()
-        expect(self.page.locator('#vDest [data-d="confirm"]')).to_have_attribute('aria-pressed', 'true')
+        for gone in ['#vDest', '#vProposal', '#vConfirm', '#vCancel', '#vProfile', '#vTrain', '#vRead', '#vSing']:
+            self.assertEqual(self.page.locator(gone).count(), 0, gone)
+        self.assertEqual(self.page.eval_on_selector_all('#vMode option', 'o => o.map(x => x.value)'), ['manual', 'smart'])
         self.utter('Irmãos, vamos abrir em Lucas doze, versículo seis')
-        self.expect_proposal('Lucas 12:6')
-        expect(self.page.locator('#vStateText')).to_have_text('Aguardando confirmação')
-        # A saída ao vivo continua intacta até a confirmação.
-        self.assertIsNone(self.shown())
-        expect(self.screen.locator('.content .txt')).to_have_count(0)
-        expect(self.page.locator('#vProposal')).to_be_focused()
-        self.page.keyboard.press('Enter')
         self.expect_shown('Lucas 12:6 – ACF')
         expect(self.page.locator('#railHead .rail-title')).to_have_text('Lucas 12')
-        expect(self.page.locator('#vProposal')).to_be_hidden()
+        expect(self.page.locator('#vStateText')).to_have_text('Ouvindo')
         self.assertEqual(self.page.evaluate('H.voice.snapshot().history'), ['Lucas 12:6'])
 
     def test_acceptance_table_in_automatic_mode(self):
@@ -378,7 +371,6 @@ class VoiceFlowTest(VoiceCase):
             with self.subTest(text):
                 self.utter(text)
                 self.expect_shown(expected)
-                self.assertIsNone(self.proposal())
 
     def test_chapter_alone_goes_to_the_first_verse(self):
         self.listen(auto=True)
@@ -426,14 +418,6 @@ class VoiceFlowTest(VoiceCase):
         self.utter('Vamos para o próximo versículo')
         self.expect_shown('João 3:6 – ACF')
 
-    def test_a_chapter_alone_is_proposed_from_its_first_verse(self):
-        self.listen()
-        self.utter('Lucas capítulo doze', 5000)
-        self.expect_proposal('Lucas 12:1')
-        self.utter('agora o versículo seis')
-        self.expect_proposal('Lucas 12:6')
-        self.assertIsNone(self.shown())
-
     def test_context_is_dropped_when_the_content_changes(self):
         self.listen(auto=True)
         self.utter('Lucas doze versículo seis')
@@ -453,15 +437,19 @@ class VoiceFlowTest(VoiceCase):
         self.assertEqual(self.screen.evaluate("document.body.innerText.includes('Lucas doze')"), False)
         self.assertIsNone(self.proposal())  # parcial nunca vira ação
 
-    def test_without_a_command_word_a_relative_verse_waits_for_checking(self):
-        self.listen(auto=True)
+    def test_a_doubtful_relative_verse_keeps_the_screen_and_keeps_listening(self):
+        self.listen()
         self.utter('Lucas doze versículo seis')
         self.expect_shown('Lucas 12:6 – ACF')
-        self.utter('no versículo nove vemos isso')
-        self.expect_proposal('Lucas 12:9')
+        # Sem palavra de comando a leitura é duvidosa: nada muda no telão, mas a fala segue sendo analisada.
+        self.say('no versículo nove vemos isso')
+        self.page.clock.fast_forward(5000)
         self.assertEqual(self.shown(), 'Lucas 12:6')
-        self.page.click('#vConfirm')
-        self.expect_shown('Lucas 12:9 – ACF')
+        expect(self.page.locator('#vNote')).to_contain_text('Aguardando mais informações')
+        self.page.clock.fast_forward(15000)
+        self.assertEqual(self.shown(), 'Lucas 12:6')
+        self.assertEqual(self.log(), ['Lucas 12:6'])
+        expect(self.page.locator('#vNote')).to_contain_text('Possível referência não entendida')
 
     def test_invalid_commands_change_nothing(self):
         self.listen(auto=True)
@@ -496,12 +484,12 @@ class VoiceFlowTest(VoiceCase):
         self.utter('Harpa Cristã quinze')
         self.assertEqual(self.shown(), 'Estrofe 1 de 4')
         stanza = self.page.evaluate("H.rail.meta().slides[0].blocks[0].text").replace('\n', ' ')
-        self.page.evaluate('__log.length = 0')
+        uid = self.page.evaluate('H.rail.meta().uid')
         # A congregação canta a letra e o ouvido reconhece algo que parece um anúncio: nada muda.
         self.utter(stanza + ' hino quarenta', 6000)
         self.page.wait_for_timeout(150)
-        self.assertEqual(self.log(), [])
-        self.assertIsNone(self.proposal())
+        self.assertEqual(self.page.evaluate('H.rail.meta().uid'), uid)  # o acompanhamento do canto pode passar o slide, mas o hino 40 não abre
+        self.assertNotIn('Harpa Cristã 40', self.page.locator('#vHistory').text_content())
         # Já o dirigente anunciando o hino 40 sem cantar é um comando.
         self.utter('hino quarenta')
         self.expect_shown('Harpa Cristã 40 ')
@@ -516,12 +504,9 @@ class VoiceFlowTest(VoiceCase):
         self.assertEqual(self.shown(), before)
         self.assertIn('não tem coro', self.page.locator('#vNote').text_content())
 
-    def test_hymn_title_only_asks_for_checking(self):
-        self.listen(auto=True)
+    def test_hymn_by_an_unambiguous_title_is_projected(self):
+        self.listen()
         self.utter('vamos cantar Chuvas de Graça')
-        self.expect_proposal('Harpa Cristã 1 – Chuvas de Graça')
-        self.assertIsNone(self.shown())
-        self.page.click('#vConfirm')
         self.expect_shown('Harpa Cristã 1 ')
 
     def test_repeated_results_trigger_a_single_action(self):
@@ -612,51 +597,13 @@ class VoiceFlowTest(VoiceCase):
         self.assertNotIn('Lucas 12:6', self.log())
         expect(self.screen.locator('.cover')).to_have_class('cover on')
 
-    def test_a_proposal_cancelled_with_escape_leaves_the_live_output(self):
-        self.tile(9)
-        self.page.locator('[data-a="proj"]').click()
-        self.expect_shown('Harpa Cristã 9 ')
-        live = self.shown()
+    def test_a_reference_spoken_over_a_waiting_screen_is_projected(self):
         self.listen()
-        self.utter('Lucas doze versículo seis')
-        self.expect_proposal('Lucas 12:6')
-        expect(self.page.locator('#vProposal')).to_be_focused()
-        self.page.keyboard.press('Escape')
-        expect(self.page.locator('#vProposal')).to_be_hidden()
-        self.assertEqual(self.shown(), live)          # o Esc de sempre (papel de parede) não foi acionado
-        self.expect_shown('Harpa Cristã 9 ')
-        # Com o foco fora da proposta, o Enter não confirma nada.
-        self.utter('Lucas doze versículo oito')
-        self.expect_proposal('Lucas 12:8')
-        self.page.evaluate('document.activeElement.blur()')
-        self.page.keyboard.press('Enter')
-        self.page.wait_for_timeout(150)
-        self.assertEqual(self.proposal(), 'Lucas 12:8')
-        self.assertEqual(self.shown(), live)
-
-    def test_cancel_button_and_proposal_expiry(self):
-        self.listen()
-        self.utter('Lucas doze versículo seis')
-        self.expect_proposal('Lucas 12:6')
-        self.page.click('#vCancel')
-        expect(self.page.locator('#vProposal')).to_be_hidden()
-        self.assertIsNone(self.shown())
-        self.utter('Lucas doze versículo sete')
-        self.expect_proposal('Lucas 12:7')
-        self.page.clock.fast_forward(50000)
-        expect(self.page.locator('#vProposal')).to_be_hidden()
-        self.assertIsNone(self.shown())
-
-    def test_a_waiting_screen_is_not_removed_by_automatic_projection(self):
-        self.listen(auto=True)
         self.screen.keyboard.press('b')
         expect(self.screen.locator('.cover')).to_have_class('cover on')
         self.utter('Lucas doze versículo seis')
-        self.expect_proposal('Lucas 12:6')
-        expect(self.screen.locator('.cover')).to_have_class('cover on')
-        self.assertIsNone(self.shown())
-        self.page.click('#vConfirm')  # confirmar é uma ação do operador
         self.expect_shown('Lucas 12:6 – ACF')
+        expect(self.screen.locator('.cover')).to_have_class('cover')
 
     def test_closed_projection_only_prepares_the_item(self):
         self.screen.close()
@@ -669,26 +616,22 @@ class VoiceFlowTest(VoiceCase):
         expect(self.page.locator('#railList .slide.on')).to_have_count(1)
         self.assertEqual(self.page.evaluate('H.projWin'), None)  # nenhuma janela foi aberta pela fala
 
-    def test_version_change_drops_the_proposal_and_validates_against_the_new_edition(self):
+    def test_version_change_validates_against_the_new_edition(self):
         self.listen()
         self.utter('Lucas doze versículo cinquenta')
-        self.expect_proposal('Lucas 12:50')
-        # Trocar a edição é uma ação do operador: a proposta pendente deixa de valer.
+        self.expect_shown('Lucas 12:50 – ACF')
         self.page.click('#bVerBtn')
         self.page.click('#bVers [data-v="nvi"]')
         expect(self.page.locator('#bStatus')).to_contain_text('NVI ·')  # edição carregada
-        expect(self.page.locator('#vProposal')).to_be_hidden()
-        self.page.keyboard.press('Enter')
-        self.assertIsNone(self.shown())
         # Na NVI de teste o capítulo tem 40 versículos: o 50 não existe, e o 30 existe nas duas edições.
-        self.utter('Lucas doze versículo cinquenta')
+        self.page.evaluate('__log.length = 0')
+        self.utter('Lucas doze versículo cinquenta', 9000)
         expect(self.page.locator('#vNote')).to_contain_text('não existe')
-        self.assertIsNone(self.proposal())
+        self.assertEqual(self.log(), [])
         self.page.click('#bCmp')
         expect(self.page.locator('#bStatus')).to_contain_text('+ ')
         expect(self.page.locator('#bStatus')).to_contain_text(' · ')
         self.utter('Lucas doze versículo trinta')
-        self.page.click('#vConfirm')
         expect(self.screen.locator('.block')).to_have_count(2)
         expect(self.screen.locator('.ref').first).to_contain_text('NVI')
         self.assertEqual(self.shown(), 'Lucas 12:30')
@@ -699,11 +642,10 @@ class FollowTest(VoiceCase):
     OVERRIDES = {(41, 13, 1): verse_words(11, 6) + ' paralelo'}
 
     def start_reading(self):
-        self.listen('sermon', auto=True)
+        self.listen()
         self.utter('Lucas doze versículo seis')
         self.expect_shown('Lucas 12:6 – ACF')
-        self.page.check('#vRead')
-        expect(self.page.locator('#vReadState')).to_contain_text('Acompanhando')
+        expect(self.page.locator('#vReadState')).to_contain_text('Acompanhando')  # automático ao projetar o versículo
 
     def test_reading_follows_the_text_and_never_the_clock(self):
         self.start_reading()
@@ -737,20 +679,18 @@ class FollowTest(VoiceCase):
         self.assertEqual(self.shown(), 'Lucas 12:10')
 
     def test_following_needs_a_confirmed_reading(self):
-        self.listen('sermon')
-        self.page.click('#vRead')
+        self.listen()
+        self.utter('vamos acompanhar a leitura')
         expect(self.page.locator('#vNote')).to_contain_text('Nenhuma leitura bíblica confirmada')
-        expect(self.page.locator('#vRead')).not_to_be_checked()
-        self.utter('vamos acompanhar a leitura')
-        expect(self.page.locator('#vRead')).not_to_be_checked()
-        # Confirmada a leitura, o pedido falado funciona.
+        expect(self.page.locator('#vReadState')).to_have_text('')
+        # Confirmada a leitura, ela é acompanhada sozinha; o pedido falado desliga e religa.
         self.utter('Lucas doze versículo seis')
-        self.page.click('#vConfirm')
         self.expect_shown('Lucas 12:6 – ACF')
-        self.utter('vamos acompanhar a leitura')
-        expect(self.page.locator('#vRead')).to_be_checked()
+        expect(self.page.locator('#vReadState')).to_contain_text('Acompanhando')
         self.utter('pare de acompanhar a leitura')
-        expect(self.page.locator('#vRead')).not_to_be_checked()
+        expect(self.page.locator('#vReadState')).to_have_text('')
+        self.utter('vamos acompanhar a leitura')
+        expect(self.page.locator('#vReadState')).to_contain_text('Acompanhando')
 
     def test_manual_verse_change_resets_what_was_heard(self):
         self.start_reading()
@@ -788,10 +728,9 @@ class RealTextFollowTest(VoiceCase):
     OVERRIDES = {(42, 3, i + 1): text for i, text in enumerate(JOAO_3)}
 
     def start_reading(self):
-        self.listen('sermon', auto=True)
+        self.listen()
         self.utter('João três versículo um')
         self.expect_shown('João 3:1')
-        self.page.check('#vRead')
 
     def read(self, k, rate=0.0, seed=0):
         words = garble(JOAO_3[k].split(), rate, seed) if rate else JOAO_3[k].split()
@@ -853,8 +792,7 @@ class HymnFollowTest(VoiceCase):
         self.listen('harpa', auto=True)
         self.utter('Harpa Cristã quinze')
         self.assertEqual(self.shown(), 'Estrofe 1 de 4')
-        self.page.check('#vSing')
-        expect(self.page.locator('#autoStatus')).to_contain_text('Ouvindo')
+        expect(self.page.locator('#autoStatus')).to_contain_text('Ouvindo')  # o canto é acompanhado sozinho
         self.assertEqual(self.page.evaluate('[__sr.starts, __sr.maxActive]'), [1, 1])
         return self.slide_texts()
 
@@ -1176,9 +1114,6 @@ class PanelTest(VoiceCase):
         self.page.click('#vToggle')
         expect(self.page.locator('#vState')).to_have_attribute('data-state', 'listening')
         note('ouvindo')
-        self.utter('Lucas doze versículo seis')
-        self.expect_proposal('Lucas 12:6')
-        note('aguardando')
         self.page.click('#vPause')
         note('pausado')
         self.page.click('#vPause')
@@ -1186,17 +1121,29 @@ class PanelTest(VoiceCase):
         expect(self.page.locator('#vStateText')).to_have_text('Sem conexão')
         note('sem conexão')
         self.assertEqual({k: v[0] for k, v in seen.items()}, {
-            'desligado': 'Desligado', 'ouvindo': 'Ouvindo', 'aguardando': 'Aguardando confirmação', 'pausado': 'Pausado', 'sem conexão': 'Sem conexão'})
-        self.assertEqual(len({v[1] for v in seen.values()}), 5)
+            'desligado': 'Desligado', 'ouvindo': 'Ouvindo', 'pausado': 'Pausado', 'sem conexão': 'Sem conexão'})
+        self.assertEqual(len({v[1] for v in seen.values()}), 4)
 
-    def test_panel_collapses_and_reopens_for_a_proposal(self):
+    def test_panel_can_be_collapsed_while_listening(self):
         self.listen()
         self.page.click('#vCollapse')
         expect(self.page.locator('#voicePanel')).to_be_hidden()
         expect(self.page.locator('#btnVoice')).to_have_attribute('aria-expanded', 'false')
         self.utter('Lucas doze versículo seis')
-        expect(self.page.locator('#voicePanel')).to_be_visible()
-        self.expect_proposal('Lucas 12:6')
+        self.expect_shown('Lucas 12:6 – ACF')
+        expect(self.page.locator('#voicePanel')).to_be_hidden()
+
+    def test_main_area_has_only_the_essentials_and_audio_settings_are_collapsed(self):
+        self.listen()
+        panel = self.page.locator('#voicePanel')
+        for visible in ['#vStateText', '#vMode', '#vToggle', '#vPause', '#vMeter', '#vHeardBox', '#vHistory', '#vFixOpen']:
+            expect(panel.locator(visible)).to_be_visible()
+        details = panel.locator('#vAdvanced')
+        details.evaluate('d => { d.open = false; }')
+        for hidden in ['#vDevice', '#vChannel', '#vTest']:
+            expect(panel.locator(hidden)).to_be_hidden()
+        details.locator('summary').click()
+        expect(panel.locator('#vDevice')).to_be_visible()
 
     def test_history_is_short_session_only_and_can_be_cleared(self):
         self.listen(auto=True)
@@ -1233,12 +1180,13 @@ class PanelTest(VoiceCase):
                 expect(page.locator('#vState')).to_have_attribute('data-state', 'listening')
                 page.evaluate("__sr.say('Lucas doze versículo seis'); setTimeout(() => {}, 0)")
                 page.wait_for_timeout(2300)
-                expect(page.locator('#vProposal')).to_be_visible()
+                page.click('#vFixOpen')
+                expect(page.locator('#vFixApply')).to_be_visible()
                 box = page.evaluate("""() => {
                   const rect = (s) => document.querySelector(s).getBoundingClientRect();
                   const panel = rect('#voicePanel'), main = rect('.app-main');
                   return { scrollW: document.documentElement.scrollWidth, innerW: innerWidth, panelBottom: panel.bottom, panelH: panel.height,
-                           mainH: main.height, confirmRight: rect('#vConfirm').right, confirmBottom: rect('#vConfirm').bottom,
+                           mainH: main.height, confirmRight: rect('#vFixApply').right, confirmBottom: rect('#vFixApply').bottom,
                            toggleRight: rect('#vToggle').right, innerH: innerHeight };
                 }""")
                 self.assertLessEqual(box['scrollW'], box['innerW'])
@@ -1262,11 +1210,11 @@ class PanelTest(VoiceCase):
     def test_keyboard_reaches_every_voice_control(self):
         self.open_panel()
         self.page.select_option('#vMode', 'smart')
-        for selector in ['#btnVoice', '#vMode', '#vDest [data-d="confirm"]', '#vToggle', '#vDevice', '#vTest', '#vCollapse']:
+        for selector in ['#btnVoice', '#vMode', '#vToggle', '#vAdvanced summary', '#vDevice', '#vTest', '#vCollapse']:
             with self.subTest(selector):
                 self.page.focus(selector)
                 self.assertTrue(self.page.evaluate('s => document.activeElement === document.querySelector(s)', selector))
-        for selector in ['#btnVoice', '#vToggle', '#vPause', '#vProposal', '#vMode', '#vDevice']:
+        for selector in ['#btnVoice', '#vToggle', '#vPause', '#vFixOpen', '#vMode', '#vDevice']:
             self.assertTrue(self.page.evaluate('s => !!document.querySelector(s).getAttribute("aria-label") || !!document.querySelector(s).textContent.trim() || !!document.querySelector("label[for=" + (document.querySelector(s).id || "x") + "]") || document.querySelector(s).closest("label") !== null', selector), selector)
 
 
@@ -1392,17 +1340,18 @@ class ReaderToleranceTest(VoiceCase):
     """Quem lê gagueja, hesita e o reconhecedor troca palavras: o telão tem de seguir."""
 
     def start_reading(self):
-        self.listen('sermon', auto=True)
+        self.listen()
         self.utter('Lucas doze versículo seis')
         self.expect_shown('Lucas 12:6 – ACF')
-        self.assertTrue(self.page.locator('#vRead').is_checked())  # ligado sozinho ao projetar o versículo
+        expect(self.page.locator('#vReadState')).to_contain_text('Acompanhando')  # ligado sozinho ao projetar o versículo
 
     def test_reading_is_followed_automatically_and_can_be_turned_off(self):
         self.start_reading()
-        self.page.uncheck('#vRead')
+        self.utter('pare de acompanhar a leitura')
+        expect(self.page.locator('#vReadState')).to_have_text('')
         self.utter('Lucas doze versículo oito')
         self.expect_shown('Lucas 12:8 – ACF')
-        self.assertFalse(self.page.locator('#vRead').is_checked())  # quem desligou não é religado
+        expect(self.page.locator('#vReadState')).to_have_text('')  # quem mandou parar não é religado
 
     def test_stutter_and_hesitation_do_not_stop_the_follow(self):
         self.start_reading()
@@ -1481,43 +1430,97 @@ class EditionDetectionTest(VoiceCase):
         self.expect_shown('Lucas 12:6 – NVI')
 
 
-class VoiceProfileTest(VoiceCase):
-    def make_profile(self, name='Irmão Teste'):
-        self.page.click('#vProfNew')
-        self.page.fill('#pfName', name)
-        self.assertTrue(self.page.locator('#pfCreate').is_disabled())  # sem autorização não cria
-        self.page.check('#pfOk')
-        self.page.click('#pfCreate')
-        expect(self.page.locator('#vProfile option:checked')).to_have_text(name)
+class CollectiveLearningTest(VoiceCase):
+    """Aprendizado coletivo: só texto, compartilhado por todas as vozes, ensinado pelas correções do operador."""
 
-    def test_profile_needs_consent_and_can_be_deleted(self):
-        self.listen('sermon')
-        self.make_profile()
-        self.assertEqual(self.page.evaluate('H.voiceProfile.list().length'), 1)
-        self.page.click('#vProfDel')
-        self.page.click('#pfDel')
-        self.assertEqual(self.page.evaluate('H.voiceProfile.list().length'), 0)
-        self.assertIsNone(self.page.evaluate("localStorage.getItem('hw_voiceProfiles') && JSON.parse(localStorage.getItem('hw_voiceProfiles')).list[0] || null"))
+    def fix(self, reference):
+        self.page.click('#vFixOpen')
+        expect(self.page.locator('#vFix')).to_be_visible()
+        self.page.fill('#vFixInput', reference)
+        self.page.click('#vFixApply')
 
-    def test_training_learns_the_words_this_voice_gets_wrong(self):
-        self.listen('sermon')
-        self.make_profile()
-        self.page.click('#vTrain')
-        expect(self.page.locator('#vTraining')).to_be_visible()
-        text = self.page.locator('#vTrainText').text_content().split()
-        swapped = [('berzo' if w.lower() == 'verso' else w) for w in text]
-        self.assertNotEqual(swapped, text)
-        self.say(' '.join(swapped))
-        self.page.click('#vTrainDone')
-        expect(self.page.locator('#vNote')).to_contain_text('aprendida')
-        self.assertTrue(self.page.evaluate("H.voiceProfile.same('berzo', 'verso')"))
-        self.assertFalse(self.page.evaluate("H.voiceProfile.same('berzo', 'pastor')"))
+    def test_the_old_individual_training_is_gone(self):
+        self.open_panel()
+        for gone in ['#vProfile', '#vProfNew', '#vTrain', '#vProfDel', '#vTraining']:
+            self.assertEqual(self.page.locator(gone).count(), 0, gone)
+        self.assertEqual(self.page.evaluate('typeof H.voiceProfile'), 'undefined')
 
-    def test_training_speech_is_never_taken_as_a_command(self):
-        self.listen('sermon', auto=True)
-        self.make_profile()
-        self.page.click('#vTrain')
-        self.say('Lucas doze versículo seis')
-        self.page.wait_for_timeout(200)
-        self.page.clock.fast_forward(5000)
+    def test_an_unrecognised_reference_can_be_corrected_and_is_then_learned(self):
+        self.listen()
+        self.say('Lúcas dose quatro')
+        self.page.clock.fast_forward(9000)
+        expect(self.page.locator('#vNote')).to_contain_text('Possível referência não entendida')
         self.assertIsNone(self.shown())
+        self.fix('Lucas 12:4')
+        self.expect_shown('Lucas 12:4 – ACF')
+        expect(self.page.locator('#vHistory')).to_contain_text('Lucas 12:4 (corrigido)')
+        self.assertEqual(self.page.evaluate('H.voiceLearn.stats().phrases'), 1)
+        # Outra pessoa, outra frase em volta, a mesma pronúncia: agora é reconhecida sozinha.
+        self.page.keyboard.press('Escape')
+        self.page.clock.fast_forward(9000)
+        self.page.evaluate('__log.length = 0')
+        self.utter('irmãos abram em lúcas dose quatro por favor', 3000)
+        self.expect_shown('Lucas 12:4 – ACF')
+        self.assertEqual(self.log(), ['Lucas 12:4'])
+
+    def test_what_was_learned_survives_a_restart_and_stores_no_audio_or_voice_profile(self):
+        self.listen()
+        self.say('Lúcas dose quatro')
+        self.page.clock.fast_forward(9000)
+        self.fix('Lucas 12:4')
+        stored = self.page.evaluate("localStorage.getItem('hw_voiceLearn')")
+        data = json.loads(stored)
+        self.assertEqual(sorted(data), ['pairs', 'phrases'])
+        self.assertEqual(data['phrases'][0]['tokens'], ['luca', 'dose', 'quatro'])
+        self.assertNotIn('audio', stored.lower())
+        self.page.evaluate('H.voiceLearn.reload()')  # relê do armazenamento, como depois de reiniciar
+        match = self.page.evaluate("H.voiceLearn.match(['lúcas dose quatro'])")
+        self.assertEqual((match['type'], match['ref']['bi'], match['ref']['ch'], match['ref']['v1']), ('bible', 41, 12, 4))
+
+    def test_a_new_correction_replaces_the_old_one_and_a_safe_reading_is_never_overridden(self):
+        self.listen()
+        self.say('Lúcas dose quatro')
+        self.page.clock.fast_forward(9000)
+        self.fix('Lucas 12:4')
+        self.page.keyboard.press('Escape')
+        self.page.clock.fast_forward(9000)
+        self.say('Lúcas dose quatro')
+        self.page.clock.fast_forward(3000)
+        self.expect_shown('Lucas 12:4 – ACF')
+        self.fix('Lucas 12:5')  # o operador desfaz a leitura aprendida
+        self.expect_shown('Lucas 12:5 – ACF')
+        self.page.keyboard.press('Escape')
+        self.page.clock.fast_forward(9000)
+        self.say('Lúcas dose quatro')
+        self.page.clock.fast_forward(3000)
+        self.expect_shown('Lucas 12:5 – ACF')
+        self.assertEqual(self.page.evaluate('H.voiceLearn.stats().phrases'), 1)
+        # Uma referência dita com clareza vale mais que qualquer memória.
+        self.utter('Lucas doze versículo oito')
+        self.expect_shown('Lucas 12:8 – ACF')
+
+    def test_opening_the_verse_by_hand_right_after_a_miss_teaches_it(self):
+        self.listen()
+        self.say('Lúcas dose quatro')
+        self.page.clock.fast_forward(9000)
+        self.assertEqual(self.page.evaluate('H.voiceLearn.stats().phrases'), 0)
+        self.page.evaluate("H.bible.goto({ bi: 41, ch: 12, v1: 4, v2: null, hasCh: true }, true)")
+        self.expect_shown('Lucas 12:4 – ACF')
+        self.assertEqual(self.page.evaluate('H.voiceLearn.stats().phrases'), 1)
+
+    def test_a_bad_correction_is_refused_and_small_talk_teaches_nothing(self):
+        self.listen()
+        self.say('Lúcas dose quatro')
+        self.page.clock.fast_forward(9000)
+        self.fix('qualquer coisa')
+        expect(self.page.locator('#vNote')).to_contain_text('Não entendi a correção')
+        self.assertEqual(self.page.evaluate('H.voiceLearn.stats().phrases'), 0)
+        self.page.click('#vFixCancel')
+        self.utter('a paz do senhor irmãos hoje está bonito o dia', 9000)
+        self.expect_nothing()
+
+    def test_a_doubtful_name_is_held_and_not_projected(self):
+        self.listen()
+        self.utter('Lukas capítulo doze versículo quatro', 14000)
+        self.assertIsNone(self.shown())
+        expect(self.page.locator('#vNote')).to_contain_text('Possível referência não entendida')

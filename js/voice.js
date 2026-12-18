@@ -1,24 +1,26 @@
-// Assistente de voz do operador: junta as frases ouvidas, valida o comando e o envia pelos mesmos
-// caminhos da interface manual. Captura (H.speech, H.voiceAudio), interpretação (H.nlu) e execução
-// ficam separadas. Nada é gravado: a transcrição vive só na memória desta janela.
+// Assistente de voz do operador: junta as frases ouvidas, valida o comando e o projeta sozinho. Captura
+// (H.speech, H.voiceAudio), interpretação (H.nlu), memória (H.voiceLearn) e execução ficam separadas.
+// Nada é gravado: a transcrição vive só na memória desta janela.
 (function () {
   const H = (window.H = window.H || {});
 
   // Tempos em ms. São públicos para que os testes possam avançar o relógio sem esperar.
-  const timing = { settle: 1600, chapterWait: 2000, incompleteWait: 7000, proposal: 45000, testMeter: 30000 };
-  const MODES = { manual: 'Manual', smart: 'Inteligente', sermon: 'Pregação', harpa: 'Harpa Cristã' };
-  const HISTORY = 8, DUPLICATE_MS = 8000;
+  // hold: quanto tempo uma fala duvidosa continua sendo analisada, à espera de mais informação, antes de ser descartada.
+  const timing = { settle: 1600, chapterWait: 2000, incompleteWait: 7000, hold: 12000, holdStep: 1500, testMeter: 30000 };
+  const MODES = { manual: 'Manual', smart: 'Inteligente' };
+  const HISTORY = 8, DUPLICATE_MS = 8000, CONTEXT_MS = 20000, IMPLICIT_MS = 25000, CHAPTER_MEMORY_MS = 15000;
 
   const S = {
-    mode: 'manual', dest: 'confirm', listening: false, paused: false, error: null, speech: 'off', heard: '', note: '',
-    proposal: null, history: [], training: null, readOptOut: false, readAlong: false, singAlong: false, reading: { state: 'idle', reason: '' },
+    mode: 'manual', listening: false, paused: false, error: null, speech: 'off', heard: '', note: '',
+    history: [], readOptOut: false, readAlong: false, singAlong: false, reading: { state: 'idle', reason: '' },
+    last: null, fixing: false, recent: [],
     open: !!H.ls.get('voicePanel', false), testing: false, deviceId: '', sameAsDefault: null, audio: H.voiceAudio.last,
   };
   let epoch = 0, invalidAt = 0, internal = 0;
-  let parts = [], partsAt = 0, settleTimer = null, proposalTimer = null, testTimer = null;
+  let parts = [], partsAt = 0, settleTimer = null, testTimer = null;
   let lastRun = { key: '', at: 0 };
+  let unresolved = null; // última fala que parecia uma referência e não foi entendida: o que o operador fizer a seguir a ensina
   let chapterOnly = null; // livro e capítulo abertos pela voz sem versículo: o versículo pode vir na fala seguinte
-  const CHAPTER_MEMORY_MS = 15000;
   let unsubscribeSpeech = null, unsubscribeAudio = null, titleCache = { source: null, map: null };
   const seen = new Map();
   const now = () => performance.now();
@@ -43,12 +45,22 @@
     epoch++; invalidAt = now();
     parts = []; partsAt = 0;
     if (settleTimer) { clearTimeout(settleTimer); settleTimer = null; }
-    if (proposalTimer) { clearTimeout(proposalTimer); proposalTimer = null; }
-    S.proposal = null;
     reader.reset();
     render();
   }
-  const manual = () => { if (!internal && !H.auto.internal) invalidate(); };
+  // Ação do operador na tela: cancela o que estava pendente e, se logo antes uma fala não foi entendida,
+  // aprende que ela significava o versículo que ele abriu.
+  function manual() {
+    if (internal || H.auto.internal) return;
+    const pending = unresolved && now() - unresolved.at < IMPLICIT_MS ? unresolved : null;
+    invalidate();
+    if (!pending) return;
+    const current = H.bible.current();
+    if (current && current.active && current.v1 != null) {
+      H.voiceLearn.learnPhrase(pending.text, { type: 'bible', ref: { bi: current.bi, ch: current.ch, v1: current.v1, v2: current.v2 ?? null } }, 1);
+    }
+    unresolved = null;
+  }
   async function inside(work) {
     internal++;
     try { return await work(); } finally { internal--; }
@@ -56,8 +68,6 @@
 
   // ---------- Contexto ----------
   function bibleContext() {
-    const pending = S.proposal && S.proposal.plan.context;
-    if (pending) return pending;
     const current = H.bible.current();
     return current && current.active ? current : null;
   }
@@ -80,25 +90,21 @@
   }
 
   // ---------- Planos: o que o comando faria, já validado ----------
-  async function bibleRef(wanted, { certain, why, version }) {
+  async function bibleRef(wanted, { certain, version }) {
     // Só livro e capítulo: começa pelo versículo 1.
     const ref = wanted.v1 == null ? { ...wanted, v1: 1, v2: null } : wanted;
-    chapterOnly = wanted.v1 == null ? { bi: wanted.bi, ch: wanted.ch, at: now(), epoch } : null;
     const check = await H.bible.validate(ref, version || undefined);
     if (!check.ok) { note(`Ignorado: ${check.label || 'referência'} não existe${check.error ? ' (' + check.error.toLowerCase() + ')' : ''}.`); return null; }
-    const plan = {
-      label: check.label + (version ? ' – ' + version.toUpperCase() : ''), detail: check.text,
-      key: 'bible:' + [ref.bi, ref.ch, ref.v1, ref.v2].join('/') + (version ? '/' + version : ''), certain, why,
-      context: { bi: ref.bi, ch: ref.ch, v1: ref.v1, v2: ref.v2 },
+    return {
+      label: check.label + (version ? ' – ' + version.toUpperCase() : ''),
+      key: 'bible:' + [ref.bi, ref.ch, ref.v1, ref.v2].join('/') + (version ? '/' + version : ''), certain,
+      chapterOnly: wanted.v1 == null ? { bi: wanted.bi, ch: wanted.ch } : null,
       async run(mode) {
         H.tab('biblia');
         if (version) await H.bible.useEdition(version);
         await H.bible.goto(ref, mode === 'project' ? true : mode === 'arm' ? 'arm' : false);
       },
-      // Antes de confirmar, confere de novo: a edição pode ter mudado.
-      async refresh() { const again = await H.bible.validate(ref, version || undefined); return again.ok ? plan : null; },
     };
-    return plan;
   }
 
   async function resolveIntent(intent) {
@@ -113,34 +119,31 @@
         if (!context) { note('Sem referência aberta: diga o livro, o capítulo e o versículo.'); return null; }
         const ref = { bi: context.bi, ch: intent.ch ?? context.ch, v1: intent.v1 ?? null, v2: intent.v2 ?? null };
         if (ref.v2 != null && ref.v1 != null && ref.v2 < ref.v1) { note('Ignorado: intervalo de versículos invertido.'); return null; }
-        return bibleRef(ref, { certain: intent.cue && !intent.uncertain, why: intent.cue ? '' : 'sem-comando', version: intent.version });
+        return bibleRef(ref, { certain: intent.cue && !intent.uncertain, version: intent.version });
       }
       case 'step': {
         const context = bibleContext();
         if (!context || context.v1 == null) { note('Sem versículo aberto para avançar ou voltar.'); return null; }
         const verse = intent.dir < 0 ? context.v1 - 1 : (context.v2 || context.v1) + 1;
         if (verse < 1) { note('Já está no primeiro versículo.'); return null; }
-        return bibleRef({ bi: context.bi, ch: context.ch, v1: verse, v2: null }, { certain: intent.cue, why: intent.cue ? '' : 'sem-comando', version: intent.version });
+        return bibleRef({ bi: context.bi, ch: context.ch, v1: verse, v2: null }, { certain: intent.cue, version: intent.version });
       }
       case 'edition': {
         if (intent.version === H.bible.current()?.version) { note(`A edição ${intent.version.toUpperCase()} já está ativa.`); return null; }
         return {
-          label: `Edição ${intent.version.toUpperCase()}`, detail: 'Troca a edição da Bíblia mantendo o versículo no telão.',
-          key: 'edition:' + intent.version, certain: intent.cue && !intent.uncertain, why: intent.cue ? '' : 'sem-comando',
+          label: `Edição ${intent.version.toUpperCase()}`, key: 'edition:' + intent.version, certain: intent.cue && !intent.uncertain,
           async run() { await H.bible.useEdition(intent.version); },
         };
       }
       case 'harpa': {
         const hymn = H.harpa.find(intent.number);
         if (!hymn) { note(`Ignorado: o hino ${intent.number} não existe no acervo.`); return null; }
-        const first = String(hymn.estrofes?.[0] || hymn.coro || '');
         return {
-          label: `Harpa Cristã ${hymn.numero} – ${hymn.titulo}`, detail: first.split('\n').slice(0, 2).join(' / '),
-          key: 'harpa:' + hymn.numero, certain: intent.via === 'number' && !intent.uncertain, why: intent.via === 'title' ? 'titulo' : '',
+          label: `Harpa Cristã ${hymn.numero} – ${hymn.titulo}`, key: 'harpa:' + hymn.numero, certain: !intent.uncertain,
           async run(mode) {
             H.tab('harpa');
             H.harpa.lib.select(hymn.numero, mode === 'project');
-            if (mode === 'project' && S.singAlong) H.auto.follow(true);
+            if (mode === 'project' && S.singAlong) startFollow();
           },
         };
       }
@@ -168,8 +171,7 @@
     }
     if (target < 0) { note(intent.which === 'chorus' ? 'Este hino não tem coro: a saída foi mantida.' : 'Essa estrofe não existe neste hino.'); return null; }
     return {
-      label: `${name} · ${hymn.meta.title}`, detail: slides[target].blocks[0].text.split('\n').slice(0, 2).join(' / '),
-      key: 'stanza:' + hymn.meta.uid + ':' + target, certain: hymn.live, why: hymn.live ? '' : 'hino-preparado',
+      label: `${name} · ${hymn.meta.title}`, key: 'stanza:' + hymn.meta.uid + ':' + target, certain: hymn.live,
       async run(mode) {
         if (H.rail.meta().uid !== hymn.meta.uid) return;
         if (mode === 'project') H.rail.go(target); else H.rail.arm(target);
@@ -178,61 +180,21 @@
   }
 
   // ---------- Executar ----------
-  async function execute(plan, mode) {
+  async function execute(plan, mode, result) {
     const key = plan.key + ':' + mode;
     if (lastRun.key === key && now() - lastRun.at < DUPLICATE_MS) return;
     lastRun = { key, at: now() };
     await inside(() => plan.run(mode));
-    const closed = mode === 'arm';
-    remember(plan.label, mode === 'project' ? 'projetado' : 'preparado');
-    // Versículo no telão: a leitura passa a ser acompanhada, a menos que o operador tenha desligado.
-    if (mode === 'project' && plan.key.startsWith('bible:') && S.listening && !S.paused && S.mode !== 'harpa' && !S.readAlong && !S.readOptOut && H.bible.reading()) {
+    chapterOnly = plan.chapterOnly ? { ...plan.chapterOnly, at: now(), epoch } : null;
+    remember(plan.label, result || (mode === 'project' ? 'projetado' : 'preparado'));
+    // Versículo no telão: a leitura passa a ser acompanhada, a menos que o operador tenha mandado parar.
+    if (mode === 'project' && plan.key.startsWith('bible:') && S.listening && !S.paused && !S.readAlong && !S.readOptOut && H.bible.reading()) {
       S.readAlong = true; H.bible.preloadEditions(); reader.start();
     }
-    S.note = closed ? 'A projeção está fechada: o item foi preparado. Use “Abrir projeção” e depois Projetar.' : '';
+    S.note = mode === 'arm' ? 'A projeção está fechada: o item foi preparado. Use “Abrir projeção” e depois Projetar.' : '';
     render();
   }
-
-  async function dispatch(plan) {
-    const auto = S.dest === 'auto';
-    if (auto && plan.certain && H.state.screen === 'normal') { await execute(plan, H.outputOpen() ? 'project' : 'arm'); return; }
-    propose(plan, auto ? (H.state.screen !== 'normal' ? 'cobertura' : plan.why || 'duvida') : '');
-  }
-
-  function propose(plan, why) {
-    if (S.proposal && S.proposal.plan.key === plan.key) return;
-    S.proposal = { plan, why, epoch };
-    S.open = true; // uma proposta ou um erro nunca ficam escondidos no painel recolhido
-    if (proposalTimer) clearTimeout(proposalTimer);
-    const mine = epoch;
-    proposalTimer = setTimeout(() => { proposalTimer = null; if (mine === epoch && S.proposal) { S.proposal = null; S.note = 'A proposta expirou sem confirmação; a saída não foi alterada.'; render(); } }, timing.proposal);
-    S.note = why === 'cobertura' ? 'Há uma tela de espera ativa (preta, branca ou parede): confirme para projetar.' : '';
-    render();
-    focusProposal();
-  }
-  function focusProposal() {
-    const active = document.activeElement;
-    if (H.modal.isOpen() || (active && /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName))) return;
-    if (el.proposal && !el.proposal.hidden) el.proposal.focus({ preventScroll: true });
-  }
-
-  async function confirm() {
-    const pending = S.proposal;
-    if (!pending || pending.epoch !== epoch) return;
-    const mine = epoch;
-    if (proposalTimer) { clearTimeout(proposalTimer); proposalTimer = null; }
-    S.proposal = null; render();
-    const plan = pending.plan.refresh ? await pending.plan.refresh() : pending.plan;
-    if (mine !== epoch) return;
-    if (!plan) { note('A referência não existe mais na edição ativa. Nada foi alterado.'); return; }
-    await execute(plan, H.outputOpen() ? 'project' : 'arm');
-  }
-  function cancel() {
-    if (!S.proposal) return;
-    remember(S.proposal.plan.label, 'cancelado');
-    invalidate();
-    note('Proposta cancelada. A saída continua como estava.');
-  }
+  const dispatch = (plan) => execute(plan, H.outputOpen() ? 'project' : 'arm');
 
   // ---------- Frases ouvidas ----------
   function schedule(delay) {
@@ -240,34 +202,56 @@
     const mine = epoch;
     settleTimer = setTimeout(() => { settleTimer = null; commit(mine); }, delay);
   }
-  function filterByMode(intent) {
-    const sermon = S.mode === 'sermon', harpa = S.mode === 'harpa';
-    if (intent.type === 'stanza' && sermon) return { type: 'none', reason: 'mode' };
-    if ((intent.type === 'part' || intent.type === 'step') && harpa) return { type: 'none', reason: 'mode' };
-    if (intent.type === 'follow') {
-      if ((intent.scope === 'reading' && harpa) || (intent.scope === 'singing' && sermon)) return { type: 'none', reason: 'mode' };
+
+  // O que a fala quer dizer: o interpretador primeiro; o que o operador já corrigiu antes só entra quando a leitura é
+  // duvidosa, e nunca contra uma leitura segura.
+  function understand(text) {
+    const intent = H.nlu.parse(text, { titles: titles() });
+    const sure = (intent.type === 'bible' || intent.type === 'harpa') && !intent.uncertain;
+    if (sure || ['stanza', 'follow', 'edition'].includes(intent.type)) return intent;
+    const before = S.recent.filter((r) => now() - r.at < CONTEXT_MS).map((r) => r.text);
+    const learned = H.voiceLearn.match([text, ...(before.length ? [before[before.length - 1] + ' ' + text] : [])]);
+    return learned || intent;
+  }
+  const rememberText = (text) => { S.recent.push({ text, at: now() }); S.recent = S.recent.slice(-3); };
+
+  function giveUp(text, intent) {
+    parts = []; partsAt = 0;
+    if (intent.type === 'incomplete' || H.nlu.looksLikeReference(text)) {
+      unresolved = { text, at: now() };
+      S.last = { text, at: now() };
+      S.note = `Possível referência não entendida: “${text.slice(-60)}”. Use Corrigir para ensinar.`;
     }
-    return intent;
+    render();
   }
 
   async function commit(mine) {
     if (mine !== epoch || !S.listening || S.paused || !parts.length) return;
     const text = parts.join(' ');
-    let intent = filterByMode(H.nlu.parse(text, { titles: titles(), bible: S.mode !== 'harpa', harpa: S.mode !== 'sermon' }));
+    let intent = understand(text);
     // "João, capítulo três" (projetado) e, segundos depois, só "dezesseis": completa o versículo que faltava.
     const memory = chapterOnly && chapterOnly.epoch === epoch && now() - chapterOnly.at < CHAPTER_MEMORY_MS ? chapterOnly : null;
-    const follow = memory && S.mode !== 'harpa' && intent.type === 'none' ? H.nlu.bareVerse(text) : null;
-    if (follow) intent = { type: 'bible', ref: { bi: memory.bi, ch: memory.ch, v1: follow.v1, v2: follow.v2, hasCh: true }, scope: 'verse', cue: false, uncertain: true };
+    const follow = memory && (intent.type === 'none' || (intent.type === 'part' && !intent.cue)) ? H.nlu.bareVerse(text) : null;
+    if (follow) intent = { type: 'bible', ref: { bi: memory.bi, ch: memory.ch, v1: follow.v1, v2: follow.v2, hasCh: true }, scope: 'verse', cue: false, uncertain: false };
     const waited = now() - partsAt;
     const onlyChapter = (intent.type === 'bible' && intent.scope === 'chapter') || (intent.type === 'part' && intent.v1 == null);
     if (intent.type === 'incomplete' && waited < timing.incompleteWait) { schedule(timing.incompleteWait - waited); return; }
     if (onlyChapter && waited < timing.chapterWait) { schedule(timing.chapterWait - waited); return; }
-    parts = []; partsAt = 0;
-    if (intent.type === 'none' || intent.type === 'incomplete') return;
-    if (intent.type !== 'stanza' && intent.type !== 'follow' && looksLikeLyrics(text)) return;
-    if (intent.type === 'follow') { applyFollow(intent); return; }
+    if (intent.type === 'none' || intent.type === 'incomplete') { rememberText(text); giveUp(text, intent); return; }
+    if (intent.type !== 'stanza' && intent.type !== 'follow' && looksLikeLyrics(text)) { parts = []; partsAt = 0; return; }
+    if (intent.type === 'follow') { parts = []; partsAt = 0; applyFollow(intent); return; }
     const plan = await resolveIntent(intent);
-    if (mine !== epoch || !plan) return;
+    if (mine !== epoch) return;
+    if (!plan) { parts = []; partsAt = 0; rememberText(text); return; }
+    // Baixa confiança: nada muda no telão e a fala segue sendo analisada junto com o que vier depois.
+    if (!plan.certain) {
+      if (waited < timing.hold) { S.note = 'Aguardando mais informações para ter certeza…'; schedule(timing.holdStep); render(); return; }
+      rememberText(text); giveUp(text, { type: 'incomplete' });
+      return;
+    }
+    parts = []; partsAt = 0; unresolved = null;
+    rememberText(text);
+    S.last = { text, at: now() };
     await dispatch(plan);
   }
 
@@ -276,7 +260,6 @@
     if (!S.listening || S.paused) return;
     if (!seen.has(event.key)) { seen.set(event.key, now()); if (seen.size > 60) seen.delete(seen.keys().next().value); }
     S.heard = event.text.slice(-140);
-    if (S.training) { trainFeed(event); return; }
     if (event.type === 'final') {
       const first = seen.get(event.key); seen.delete(event.key);
       reader.feed(event);
@@ -298,11 +281,11 @@
     render();
   }
 
-  // ---------- Acompanhar leitura e canto ----------
+  // ---------- Acompanhar leitura e canto (automático conforme o conteúdo identificado) ----------
   const reader = H.readAlong({
     snapshot: () => H.bible.reading(),
     countElsewhere: (phrase) => H.bible.countElsewhere(phrase),
-    learn: (heard, verse, same) => H.voiceProfile.learn(heard, verse, 1, same),
+    learn: (heard, verse, same) => H.voiceLearn.learn(heard, verse, 1, same),
     editions: () => H.bible.editions(),
     switchEdition: (version) => inside(() => H.bible.useEdition(version)),
     onEdition: (from, to) => { S.note = `Edição trocada de ${from.toUpperCase()} para ${to.toUpperCase()}: é a que está sendo lida.`; render(); },
@@ -321,90 +304,55 @@
     if (on) { H.bible.preloadEditions(); reader.start(); } else reader.stop();
     render(); return true;
   }
+  // O canto só é desligado pelo painel se foi o painel que o ligou; o do cartão do automático segue.
+  function startFollow() {
+    const already = H.auto.voiceFollowing;
+    const ok = H.auto.follow(true);
+    if (ok && !already) S.ownFollow = true;
+    return ok;
+  }
   function setSingAlong(on) {
     if (on && !S.listening) { note('Ligue a escuta antes de acompanhar o canto.'); return false; }
     S.singAlong = on;
     if (on) {
       const hymn = hymnState();
-      if (hymn && hymn.live) { if (!H.auto.follow(true)) note('O acompanhamento do canto não está disponível neste hino.'); }
-      else note('O canto será acompanhado assim que o hino for projetado.');
-    } else H.auto.follow(false);
+      if (hymn && hymn.live && !startFollow()) note('O acompanhamento do canto não está disponível neste hino.');
+    } else { H.auto.follow(false); S.ownFollow = false; }
     render(); return true;
   }
 
-  // ---------- Perfis de voz ----------
-  const profileWords = H.voiceProfile.words;
-  function newProfile() {
-    const box = H.modal.open(`<h3>Novo perfil de voz</h3>
-      <p>O perfil guarda apenas pares de palavras (o que o reconhecedor entendeu e a palavra certa do texto). Nenhum áudio é gravado e nada sai deste computador.</p>
-      <div class="fx"><label for="pfName">Nome de quem lê</label><input id="pfName" maxlength="40" autocomplete="off"></div>
-      <label class="ck"><input type="checkbox" id="pfOk"> A pessoa autorizou o uso da voz para melhorar o reconhecimento.</label>
-      <div class="row-actions"><button type="button" id="pfCreate" class="primary" disabled>Criar perfil</button><button type="button" id="pfCancel">Cancelar</button></div>`);
-    const name = box.querySelector('#pfName'), ok = box.querySelector('#pfOk'), create = box.querySelector('#pfCreate');
-    const sync = () => { create.disabled = !(name.value.trim() && ok.checked); };
-    name.oninput = sync; ok.onchange = sync;
-    box.querySelector('#pfCancel').onclick = () => H.modal.close();
-    create.onclick = () => { H.voiceProfile.create(name.value); H.modal.close(); S.note = 'Perfil criado. Ligue a escuta e use Treinar para ensinar a voz.'; render(); };
-    name.focus();
+  // ---------- Correção pelo operador ----------
+  function openFix() {
+    if (!S.listening && !S.last) return;
+    S.fixing = true; render();
+    el.fixInput.value = '';
+    el.fixInput.focus();
   }
-  function deleteProfile() {
-    const profile = H.voiceProfile.active;
-    if (!profile) return;
-    const box = H.modal.open(`<h3>Apagar o perfil de ${profile.name.replace(/[<>&]/g, '')}?</h3>
-      <p>As correções aprendidas para esta voz serão apagadas e não podem ser recuperadas.</p>
-      <div class="row-actions"><button type="button" id="pfDel" class="primary">Apagar</button><button type="button" id="pfKeep">Manter</button></div>`);
-    box.querySelector('#pfKeep').onclick = () => H.modal.close();
-    box.querySelector('#pfDel').onclick = () => { H.voiceProfile.remove(profile.id); H.modal.close(); S.training = null; S.note = 'Perfil apagado.'; render(); };
-  }
-  async function startTraining() {
-    if (!H.voiceProfile.active) { note('Escolha ou crie um perfil antes de treinar.'); return; }
-    if (!S.listening || S.paused) { note('Ligue a escuta para treinar a voz.'); return; }
-    // Salmo 23 é curto e conhecido; o texto vem da edição ativa, que é a que será lida.
-    const check = await H.bible.validate({ bi: 18, ch: 23, v1: 1, v2: 6 });
-    if (!check.ok || !check.text) { note('Não foi possível carregar o texto de treino na edição ativa.'); return; }
+  function closeFix() { S.fixing = false; render(); }
+  // "Lúcas dose quatro" → Lucas 12:4: projeta a referência certa e guarda que essa fala significa isso.
+  async function applyFix() {
+    const typed = el.fixInput.value.trim();
+    const intent = H.nlu.parse(typed, { titles: titles() });
+    if (intent.type !== 'bible' && intent.type !== 'harpa') { note('Não entendi a correção. Escreva, por exemplo, Lucas 12:4 ou Harpa 15.'); return; }
+    const plan = await resolveIntent({ ...intent, uncertain: false, cue: true });
+    if (!plan) return;
+    const heard = (S.last && S.last.text) || S.heard;
     invalidate();
-    S.training = { text: check.text, words: profileWords(check.text), heard: [], interim: '' };
+    lastRun = { key: '', at: 0 };
+    await execute(plan, H.outputOpen() ? 'project' : 'arm', 'corrigido');
+    H.voiceLearn.learnPhrase(heard, intent, 2);
+    unresolved = null;
+    S.fixing = false;
+    S.note = `Corrigido para ${plan.label}. A fala “${heard.slice(-50)}” será reconhecida assim da próxima vez.`;
     render();
-  }
-  function trainFeed(event) {
-    if (event.type === 'final') { S.training.heard.push(...profileWords(event.text)); S.training.interim = ''; }
-    else S.training.interim = event.text;
-    renderTraining();
-  }
-  function finishTraining() {
-    const t = S.training;
-    S.training = null;
-    if (!t) return;
-    const learned = H.voiceProfile.learn(t.heard, t.words, 2, H.readAlong.near);
-    S.note = learned ? `Treino concluído: ${learned} ${learned === 1 ? 'palavra aprendida' : 'palavras aprendidas'}.` : 'Treino concluído: o reconhecedor já entende esta voz bem, nada a corrigir.';
-    render();
-  }
-  function renderProfile() {
-    const list = H.voiceProfile.list(), active = H.voiceProfile.active;
-    const key = JSON.stringify(list.map((p) => [p.id, p.name]));
-    if (el.profile.dataset.key !== key) {
-      el.profile.dataset.key = key;
-      el.profile.replaceChildren(...[['', 'Voz padrão']].concat(list.map((p) => [p.id, p.name])).map(([value, label]) => { const o = document.createElement('option'); o.value = value; o.textContent = label; return o; }));
-    }
-    el.profile.value = active ? active.id : '';
-    el.train.disabled = !active || !S.listening || S.paused || !!S.training;
-    el.profDel.disabled = !active;
-    const pairs = active ? (list.find((p) => p.id === active.id) || {}).pairs : 0;
-    set(el.profNote, active ? `${pairs} ${pairs === 1 ? 'correção aprendida' : 'correções aprendidas'} nesta voz. Nenhum áudio é gravado.` : 'O perfil guarda só palavras que o reconhecedor costuma errar com esta voz. Nenhum áudio é gravado.');
-    el.training.hidden = !S.training;
-    renderTraining();
-  }
-  function renderTraining() {
-    if (!S.training || !el.training) return;
-    set(el.trainText, S.training.text);
-    set(el.trainHeard, S.training.interim || S.training.heard.slice(-12).join(' '));
   }
 
   // ---------- Ciclo de vida ----------
   function shutdown() {
     // Só encerra o acompanhamento do canto que o próprio painel ligou; o do cartão do automático segue.
-    const ownFollow = S.singAlong && H.auto.voiceFollowing;
-    S.listening = false; S.paused = false; S.dest = 'confirm'; S.readAlong = false; S.singAlong = false; S.training = null; S.readOptOut = false;
+    const ownFollow = S.ownFollow && H.auto.voiceFollowing;
+    S.listening = false; S.paused = false; S.readAlong = false; S.singAlong = false; S.readOptOut = false; S.fixing = false; S.ownFollow = false;
+    unresolved = null; chapterOnly = null; S.recent = [];
     invalidate();
     reader.stop();
     if (ownFollow) H.auto.follow(false);
@@ -415,10 +363,10 @@
   }
 
   async function start() {
-    if (S.mode === 'manual') { note('Escolha um modo de escuta antes de ligar.'); return; }
+    if (S.mode === 'manual') { note('Escolha o modo Inteligente antes de ligar.'); return; }
     if (S.listening) return;
     S.error = null; S.heard = ''; S.note = '';
-    S.listening = true; S.paused = false; S.dest = 'confirm';
+    S.listening = true; S.paused = false; S.singAlong = true; // o canto é acompanhado assim que o hino for projetado
     invalidate();
     unsubscribeSpeech = H.speech.subscribe(onSpeech);
     S.speech = H.speech.active ? H.speech.status.state : 'off'; // o acompanhamento do canto pode já ter aberto a sessão
@@ -430,9 +378,9 @@
 
   function pause() {
     if (!S.listening || S.paused) return;
-    S.paused = true; S.training = null; invalidate();
+    S.paused = true; invalidate();
     reader.stop();
-    if (S.singAlong && H.auto.voiceFollowing && !H.auto.paused) H.auto.toggle();
+    if (S.ownFollow && H.auto.voiceFollowing && !H.auto.paused) H.auto.toggle();
     H.speech.release('voice');
     stopMeter();
     render();
@@ -443,7 +391,7 @@
     H.speech.acquire('voice');
     startMeter();
     if (S.readAlong) { H.bible.preloadEditions(); reader.start(); }
-    if (S.singAlong) H.auto.follow(true);
+    if (S.ownFollow) H.auto.follow(true);
     render();
   }
 
@@ -451,18 +399,7 @@
     if (!MODES[mode] || mode === S.mode) return;
     S.mode = mode;
     if (mode === 'manual') { shutdown(); S.error = null; S.note = 'Modo manual: o microfone está desligado.'; }
-    else {
-      invalidate();
-      if (mode === 'sermon' && S.singAlong) setSingAlong(false);
-      if (mode === 'harpa' && S.readAlong) setReadAlong(false);
-    }
-    render();
-  }
-  function setDest(dest) {
-    if (dest === 'auto' && !S.listening) return;
-    S.dest = dest === 'auto' ? 'auto' : 'confirm';
-    invalidate();
-    S.note = dest === 'auto' ? 'Projeção automática: só comandos completos e válidos vão direto ao telão.' : '';
+    else invalidate();
     render();
   }
 
@@ -519,7 +456,7 @@
 
   // ---------- Painel ----------
   const STATES = {
-    off: ['Desligado', 'mic-off'], listening: ['Ouvindo', 'mic'], starting: ['Iniciando…', 'mic'], await: ['Aguardando confirmação', 'clock'],
+    off: ['Desligado', 'mic-off'], listening: ['Ouvindo', 'mic'], starting: ['Iniciando…', 'mic'],
     paused: ['Pausado', 'pause'], offline: ['Sem conexão', 'wifi-off'], blocked: ['Indisponível', 'mic-off'],
   };
   function stateKey() {
@@ -527,7 +464,6 @@
     if (!S.listening) return 'off';
     if (S.paused) return 'paused';
     if (S.speech === 'retrying') return 'offline';
-    if (S.proposal) return 'await';
     return S.speech === 'listening' ? 'listening' : 'starting';
   }
   const READING = { silence: 'Pausado: sem fala há alguns segundos.', comment: 'Pausado: o que foi dito não corresponde ao texto.',
@@ -553,16 +489,12 @@
     el.toggle.classList.toggle('primary', !S.listening);
     el.pause.disabled = !S.listening;
     el.pause.textContent = S.paused ? 'Continuar' : 'Pausar';
-    el.destButtons.forEach((b) => {
-      b.setAttribute('aria-pressed', String(b.dataset.d === S.dest));
-      b.disabled = b.dataset.d === 'auto' && !S.listening;
-    });
-    el.readLabel.hidden = S.mode === 'harpa' || manualMode; el.singLabel.hidden = S.mode === 'sermon' || manualMode;
-    el.read.checked = S.readAlong; el.sing.checked = S.singAlong;
-    el.read.disabled = !S.listening; el.sing.disabled = !S.listening;
     set(el.readState, S.readAlong ? READING[S.reading.reason] || 'Acompanhando a leitura.' : '');
     el.notice.hidden = S.listening || manualMode;
     el.heardBox.hidden = !S.listening;
+    el.fixOpen.hidden = !S.listening && !S.last;
+    el.fix.hidden = !S.fixing;
+    set(el.fixHeard, (S.last && S.last.text) || S.heard || '—');
     el.test.disabled = manualMode || S.listening;
     el.test.textContent = S.testing ? 'Parar teste' : 'Testar entrada';
     el.channel.disabled = true;
@@ -570,7 +502,7 @@
     set(el.route, S.sameAsDefault === false
       ? 'O reconhecimento de voz continua usando a entrada padrão do navegador e do Windows. Esta escolha só alimenta o medidor: para ouvir a mesa, defina-a como entrada padrão.'
       : '');
-    renderMeter(); renderHeard(); renderProposal(); renderHistory(); renderProfile();
+    renderMeter(); renderHeard(); renderHistory();
     set(el.note, S.note);
   }
 
@@ -589,21 +521,9 @@
     el.level.dataset.state = audio.state;
   }
   function renderHeard() { if (el.heard) set(el.heard, S.heard || '—'); }
-  function renderProposal() {
-    const p = S.proposal;
-    el.proposal.hidden = !p;
-    if (!p) return;
-    set(el.proposalLabel, p.plan.label);
-    set(el.proposalDetail, p.plan.detail || '');
-    const why = { duvida: 'Pedido sem certeza total: confira antes de projetar.', 'sem-comando': 'Sem palavra de comando (“agora”, “vamos”…): confira antes.',
-      titulo: 'Hino identificado só pelo título: confira antes.', cobertura: 'Há uma tela de espera ativa: confira antes.', 'hino-preparado': 'O hino ainda não está no telão: confira antes.' }[p.why] || '';
-    set(el.proposalWhy, why);
-    el.proposalWhy.hidden = !why;
-    el.confirm.textContent = 'Projetar';
-  }
   function renderHistory() {
     const text = S.history.map((item) => `${item.label} (${item.result})`).join(' · ');
-    set(el.historyText, text || 'Nenhum comando nesta sessão.');
+    set(el.historyText, text || 'Nenhuma identificação nesta sessão.');
     el.historyClear.hidden = !S.history.length;
   }
 
@@ -611,60 +531,45 @@
     const get = (id) => document.getElementById(id);
     Object.assign(el, {
       panel: get('voicePanel'), button: get('btnVoice'), state: get('vState'), stateText: get('vStateText'), stateIcon: get('vStateIcon'), stateDetail: get('vStateDetail'),
-      mode: get('vMode'), toggle: get('vToggle'), pause: get('vPause'), collapse: get('vCollapse'), notice: get('vNotice'),
-      read: get('vRead'), sing: get('vSing'), readLabel: get('vReadLabel'), singLabel: get('vSingLabel'), readState: get('vReadState'),
+      mode: get('vMode'), toggle: get('vToggle'), pause: get('vPause'), collapse: get('vCollapse'), notice: get('vNotice'), readState: get('vReadState'),
       device: get('vDevice'), channel: get('vChannel'), test: get('vTest'), meter: get('vMeter'), meterTitle: get('vMeterTitle'),
-      barL: get('vBarL'), barR: get('vBarR'), level: get('vLevel'), route: get('vRoute'), heard: get('vHeard'), note: get('vNote'),
-      heardBox: get('vHeardBox'), proposal: get('vProposal'), proposalLabel: get('vProposalLabel'), proposalDetail: get('vProposalDetail'), proposalWhy: get('vProposalWhy'),
-      profile: get('vProfile'), profNew: get('vProfNew'), train: get('vTrain'), profDel: get('vProfDel'), profNote: get('vProfNote'),
-      training: get('vTraining'), trainText: get('vTrainText'), trainHeard: get('vTrainHeard'), trainDone: get('vTrainDone'), trainCancel: get('vTrainCancel'),
-      confirm: get('vConfirm'), cancel: get('vCancel'), historyText: get('vHistory'), historyClear: get('vHistoryClear'),
+      barL: get('vBarL'), barR: get('vBarR'), level: get('vLevel'), route: get('vRoute'), heard: get('vHeard'), note: get('vNote'), heardBox: get('vHeardBox'),
+      fixOpen: get('vFixOpen'), fix: get('vFix'), fixHeard: get('vFixHeard'), fixInput: get('vFixInput'), fixCancel: get('vFixCancel'),
+      historyText: get('vHistory'), historyClear: get('vHistoryClear'),
     });
-    el.destButtons = [...el.panel.querySelectorAll('#vDest button')];
     el.button.onclick = () => { S.open = !S.open; H.ls.set('voicePanel', S.open); render(); };
     el.collapse.onclick = () => { S.open = false; H.ls.set('voicePanel', false); render(); el.button.focus(); };
     el.mode.onchange = () => setMode(el.mode.value);
     el.toggle.onclick = () => { if (S.listening) stop(); else start(); };
     el.pause.onclick = () => { if (S.paused) resume(); else pause(); };
-    el.destButtons.forEach((b) => { b.onclick = () => setDest(b.dataset.d); });
-    el.read.onchange = () => { if (!setReadAlong(el.read.checked)) el.read.checked = false; };
-    el.sing.onchange = () => { if (!setSingAlong(el.sing.checked)) el.sing.checked = false; };
     el.test.onclick = testInput;
-    el.profile.onchange = () => { H.voiceProfile.select(el.profile.value); S.training = null; render(); };
-    el.profNew.onclick = newProfile;
-    el.profDel.onclick = deleteProfile;
-    el.train.onclick = startTraining;
-    el.trainDone.onclick = finishTraining;
-    el.trainCancel.onclick = () => { S.training = null; render(); };
     el.device.onchange = () => chooseDevice(el.device.value);
-    el.confirm.onclick = confirm;
-    el.cancel.onclick = cancel;
     el.historyClear.onclick = () => { S.history = []; render(); };
-    // Enter e Esc só agem com a proposta em foco; o Esc de sempre (voltar ao papel de parede) fica intacto.
-    el.proposal.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' && e.target === el.proposal) { e.preventDefault(); confirm(); }
-      else if (e.key === 'Escape') { e.preventDefault(); cancel(); }
-    });
+    el.fixOpen.onclick = openFix;
+    el.fixCancel.onclick = closeFix;
+    el.fix.onsubmit = (e) => { e.preventDefault(); applyFix(); };
+    el.fix.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); closeFix(); } });
   }
 
   function mountSettings(box) {
     const level = () => Math.round((0.8 - H.auto.cfg.voiceSens) / 0.05) + 1;
     box.innerHTML = `<h3>Assistente de voz</h3>
-      <p class="lead">O assistente ouve pelo reconhecimento de voz do navegador, só depois que você liga a escuta, e não grava áudio nem guarda o que foi dito. Só os perfis de voz, se você criar algum, guardam neste computador pares de palavras que o reconhecedor errou. Em Chrome e Edge o áudio pode ser enviado a um serviço online.</p>
+      <p class="lead">O assistente ouve pelo reconhecimento de voz do navegador, só depois que você liga a escuta, e não grava áudio. Ele aprende com as correções do operador, para todas as vozes, guardando neste computador só o texto que foi ouvido e a referência certa. Em Chrome e Edge o áudio pode ser enviado a um serviço online.</p>
       <div class="fx"><label for="vSens">Sensibilidade do acompanhamento: <b id="vSensValue">${level()}</b> de 9</label>
       <input type="range" id="vSens" min="1" max="9" step="1" value="${level()}"></div>
       <small>Maior sensibilidade avança o hino com menos palavras reconhecidas; menor exige mais certeza. O padrão é 6.</small>
-      <div class="row-actions"><button type="button" id="vSensReset">Restaurar padrão</button></div>`;
+      <div class="row-actions"><button type="button" id="vSensReset">Restaurar padrão</button><button type="button" id="vLearnClear">Esquecer o que foi aprendido</button></div>`;
     const slider = box.querySelector('#vSens'), value = box.querySelector('#vSensValue');
     slider.oninput = () => { value.textContent = slider.value; H.auto.setSens(Math.round((0.8 - (Number(slider.value) - 1) * 0.05) * 100) / 100); };
     box.querySelector('#vSensReset').onclick = () => { H.auto.setSens(H.auto.DEFAULT_SENS); slider.value = level(); value.textContent = level(); };
+    box.querySelector('#vLearnClear').onclick = () => { if (confirm('Apagar tudo o que o assistente aprendeu com as correções?')) { H.voiceLearn.clear(); H.toast('Aprendizado apagado.'); } };
   }
 
   // ---------- Início ----------
   H.voice = {
-    timing, start, stop, pause, resume, setMode, setDest, confirm, cancel, mountSettings,
-    snapshot: () => ({ mode: S.mode, dest: S.dest, listening: S.listening, paused: S.paused, state: stateKey(), error: S.error, heard: S.heard,
-      proposal: S.proposal && S.proposal.plan.label, history: S.history.map((item) => item.label), reading: S.reading.state }),
+    timing, start, stop, pause, resume, setMode, mountSettings,
+    snapshot: () => ({ mode: S.mode, listening: S.listening, paused: S.paused, state: stateKey(), error: S.error, heard: S.heard,
+      history: S.history.map((item) => item.label), reading: S.reading.state }),
     init() {
       bind();
       fillDevices([]);

@@ -42,23 +42,20 @@ Em **Internet**, pesquise pelo título, pelo artista ou por um trecho da letra, 
 
 ## Assistente de voz
 
-Durante o culto, o dirigente diz “Irmãos, vamos abrir em Lucas doze, versículo seis” e o operador vê Lucas 12:6 pronto para conferir ou já projetado, conforme o destino escolhido. Também funciona para anunciar um hino da Harpa (“Harpa Cristã, trezentos e cinco”) e acompanhar o canto. O botão do microfone, no campo de busca, abre um painel compacto que ocupa o lugar dos cartões de baixo e pode ser recolhido. Nada do painel aparece na tela da igreja.
+Durante o culto, o dirigente diz “Irmãos, vamos abrir em Lucas doze, versículo seis” e Lucas 12:6 já aparece projetado, sem o operador tocar em nada. Também funciona para anunciar um hino da Harpa (“Harpa Cristã, trezentos e cinco”) e acompanhar o canto. O botão do microfone, no campo de busca, abre um painel compacto que ocupa o lugar dos cartões de baixo e pode ser recolhido. Nada do painel aparece na tela da igreja.
 
-**Modo de escuta** (começa em **Manual**, com o microfone desligado; o modo Manual nunca pede acesso ao microfone):
+**Modo de escuta** (começa em **Manual**, com o microfone desligado; o modo Manual nunca pede acesso ao microfone). Só existem dois:
 
-| Modo | O que reconhece |
+| Modo | O que faz |
 | --- | --- |
 | Manual | Nada. A operação tradicional segue como sempre. |
-| Inteligente | Referências bíblicas, mudanças de versículo e anúncios da Harpa. Durante o canto, texto muito parecido com o hino projetado não é tratado como comando. |
-| Pregação | Referências, “agora o versículo oito”, “voltemos ao anterior”, “vamos ler do dez ao quinze” e, se marcado, **Acompanhar a leitura**. |
-| Harpa Cristã | Anúncio do hino, “segunda estrofe”, “repita o coro”, “última estrofe” e, se marcado, **Acompanhar o canto**. |
+| Inteligente | Decide sozinho, pelo contexto da fala, se o pedido é um versículo ou um hino da Harpa (“Abram suas harpas no número 25” é Harpa 25; “Agora vamos para João 3 e 16” é João 3:16), projeta, acompanha a leitura e o canto e entende “segunda estrofe”, “repita o coro” e “agora o versículo oito”. Durante o canto, texto muito parecido com o hino projetado não é tratado como comando. |
 
-Escolher um modo não liga o microfone. A escuta só começa em **Ligar escuta**, e o painel avisa antes que o Chrome ou o Edge podem enviar o áudio a um serviço online de reconhecimento de voz. Este programa não grava áudio e não guarda o que foi dito. O histórico mostra só as referências e os hinos da sessão e tem o botão **Limpar**.
+Escolher o modo não liga o microfone: a escuta só começa em **Ligar escuta**, e o painel avisa antes que o Chrome ou o Edge podem enviar o áudio a um serviço online de reconhecimento de voz. Este programa não grava áudio e não guarda o que foi dito.
 
-**Destino da ação** (volta sempre para **Conferir antes** ao ligar a escuta):
+**Projeção automática.** Com a escuta inteligente ligada, o que é entendido com segurança vai direto ao telão (ou é preparado, se a projeção estiver fechada); não há “Conferir antes” nem espera por confirmação. Se a leitura for duvidosa (nome do livro aproximado, “o versículo oito” sem comando, número solto no meio da conversa), nada muda no telão: o assistente continua analisando a fala por até 12 segundos junto com o que vier depois e, se não tiver certeza, avisa discretamente “Possível referência não entendida” e oferece **Corrigir**. Referências inexistentes na edição ativa e hinos inexistentes não mudam nada. Hino pelo título só é projetado quando o título é único.
 
-- **Conferir antes.** O painel mostra a proposta com o texto do versículo ou do hino. A saída ao vivo não muda até **Projetar** (ou Enter com a proposta em foco). **Cancelar** ou Esc com o foco na proposta descartam sem mexer nos outros atalhos: o Esc de sempre (papel de parede) continua valendo fora da proposta. A proposta expira em 45 s.
-- **Projetar automaticamente** (escolha explícita, só com a escuta ligada). Só vai direto ao telão o comando completo, existente na edição ativa e finalizado. Ficam para conferência: hino identificado só pelo título, “o versículo oito” dito sem palavra de comando (“agora”, “vamos”…), estrofe de um hino que ainda não está no telão e qualquer pedido enquanto há tela preta, branca ou papel de parede ativos. Uma referência só de capítulo (“Lucas capítulo doze”) apenas prepara o capítulo, nunca projeta nem presume o primeiro versículo. Com a projeção fechada, o item é preparado e o painel avisa para abrir a saída; nenhuma janela é aberta a cada fala.
+**Aprendizado coletivo.** Não há perfis de voz nem treino individual. Quando uma fala não é entendida, o operador toca em **Corrigir**, digita a referência certa (“Lucas 12:4”, “Harpa 15”) e ela é projetada; a fala ouvida (“Lúcas dose quatro”) passa a valer para essa referência, para qualquer pessoa e mesmo com outras palavras em volta (comparação fonética por semelhança). Se o operador abrir à mão o versículo logo depois de uma fala não entendida, isso também ensina. A correção mais recente substitui a anterior para a mesma fala, uma referência dita com clareza nunca é trocada pela memória, e o assistente não aprende com as próprias interpretações. Na leitura acompanhada ele também guarda pares “palavra ouvida → palavra do versículo” (“sinhor” → “senhor”). Tudo fica só neste computador, em texto (**Configurações > Assistente de voz** apaga); não há gravação de áudio nem característica da voz de ninguém. É memória de texto e semelhança de som, não treinamento acústico: o reconhecedor do navegador não muda.
 
 Ações manuais têm prioridade. Esc, trocar de item, trocar de edição, preto, branco, pausar e desligar a escuta cancelam o que estiver pendente, e uma resposta do reconhecedor que chegar depois é descartada.
 
@@ -68,18 +65,18 @@ Ações manuais têm prioridade. Esc, trocar de item, trocar de edição, preto,
 
 **Áudio da mesa.** A Soundvoice MR-122 RUBI chega ao notebook como **uma única mixagem USB**. O painel não oferece escolha entre os cinco microfones (canais 1 e 2 sem fio; 4, 5 e 6 com fio; o canal 3 segue sem identificação), e a posição dos faders MAIN não garante o que chega pela USB. **Testar entrada** mostra os níveis L e R (ou um medidor mono) e avisa **Silêncio**, **Sinal baixo** ou **Saturando**. O aviso de saturação só aparece quando o pico encosta no limite por cerca de 0,6 s seguidos; um estalo isolado da fala não conta. Se ele ficar aceso, baixe o ganho do canal na mesa USB. Nada é gravado nem enviado às caixas nem tocar nas caixas. O reconhecimento de voz do navegador só aceita a entrada padrão do Windows e do navegador: por isso a escolha em **Entrada de áudio** alimenta só o medidor, o painel avisa quando ela difere da padrão e o seletor de canal (esquerdo, direito ou soma) fica desativado. Para ouvir a mesa, defina-a como entrada padrão em *Configurações do Windows → Sistema → Som → Entrada* e confira no ícone do cadeado do navegador (*Microfone*). Se a entrada sumir (cabo USB solto), a escuta para e o painel mostra **Sem conexão**; nada volta sozinho para o microfone do notebook. O Chrome encerra a escuta sozinho depois de alguns segundos sem fala (hino instrumental, oração): isso é normal e ela volta sozinha, sem contar como falha. Só quedas rápidas e repetidas (seis em um minuto, sem a escuta chegar a funcionar por cinco segundos) desligam a escuta; então o painel avisa **Sem conexão** e espera **Tentar novamente**.
 
-**Estados:** Desligado, **Ouvindo**, **Aguardando confirmação**, **Pausado**, **Sem conexão** e Indisponível (permissão negada ou navegador sem reconhecimento de voz). Cada um tem ícone e texto próprios.
+**Estados:** Desligado, **Ouvindo**, **Pausado**, **Sem conexão** e Indisponível (permissão negada ou navegador sem reconhecimento de voz). Cada um tem ícone e texto próprios.
 
 ### Ensaio de cinco minutos
 
-Faça antes do culto, com a mesa e o projetor ligados. Comece sempre em **Conferir antes**.
+Faça antes do culto, com a mesa e o projetor ligados.
 
-1. **Entrada (1 min).** Defina a mesa como entrada padrão no Windows. Abra o painel de voz (botão do microfone, no campo de busca), escolha **Inteligente**, selecione a mesa em **Entrada de áudio** e use **Testar entrada**. Fale em cada microfone, um de cada vez (os outros canais com o fader baixo): o medidor deve ficar em **Sinal bom**, sem **Silêncio** nem **Saturando**. Anote quais canais passam pela USB.
-2. **Cada microfone sozinho (1 min).** Com **Ligar escuta**, diga em cada microfone “Lucas doze, versículo seis”. A proposta deve ser Lucas 12:6. Cancele cada proposta.
+1. **Entrada (1 min).** Defina a mesa como entrada padrão no Windows. Abra o painel de voz (botão do microfone, no campo de busca), escolha **Inteligente** e, em **Configurações avançadas de áudio**, selecione a mesa em **Entrada de áudio** e use **Testar entrada**. Fale em cada microfone, um de cada vez, e veja o medidor.
+2. **Cada microfone sozinho (1 min).** Com **Ligar escuta**, diga em cada microfone “Lucas doze, versículo seis”. Deve projetar Lucas 12:6.
 3. **Voz com teclado e voz com violão (1 min).** Repita a frase com o teclado tocando e depois com o violão. Anote em que volume do instrumento a frase deixa de ser reconhecida. O software não separa instrumentos da voz.
-4. **Instrumentos sem voz (30 s).** Toque teclado e violão sem ninguém falar. Nenhuma proposta pode aparecer.
-5. **Hino com refrão repetido (1 min 30 s).** Em **Harpa Cristã**, diga “Harpa Cristã, quinze” e confirme. Marque **Acompanhar o canto** e cante a estrofe 1, o coro e o coro de novo: a letra deve avançar para o coro e ficar na estrofe 2 sem saltar.
-6. **Projeção automática (30 s).** Só se tudo acima passou, escolha **Projetar automaticamente** e teste “Evangelho de João capítulo três verso dezesseis”. Volte para **Conferir antes** depois do ensaio.
+4. **Instrumentos sem voz (30 s).** Toque teclado e violão sem ninguém falar. Nada pode ser projetado.
+5. **Hino com refrão repetido (1 min 30 s).** Diga “Harpa Cristã, quinze”. O canto é acompanhado sozinho: cante a estrofe 1, o coro e o coro de novo; a letra deve avançar para o coro e ficar na estrofe 2 sem saltar.
+6. **Correção (30 s).** Se alguma frase não for entendida, use **Corrigir** uma vez e repita a frase: ela passa a ser reconhecida.
 
 **Voltar ao modo manual.** Escolha **Manual** (a escuta desliga) ou clique em **Desligar escuta**. B, W, Esc, as setas e a busca F2 funcionam em qualquer modo.
 
