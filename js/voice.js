@@ -239,6 +239,8 @@
     if (onlyChapter && waited < timing.chapterWait) { schedule(timing.chapterWait - waited); return; }
     if (intent.type === 'none' || intent.type === 'incomplete') { rememberText(text); giveUp(text, intent); return; }
     if (intent.type !== 'stanza' && intent.type !== 'follow' && looksLikeLyrics(text)) { parts = []; partsAt = 0; return; }
+    // A mesma fala já moveu a letra pelo acompanhamento do canto: lida como comando não move de novo.
+    if (intent.type === 'stanza' && H.auto.voiceFollowing && H.auto.movedAt() >= partsAt) { parts = []; partsAt = 0; return; }
     if (intent.type === 'follow') { parts = []; partsAt = 0; applyFollow(intent); return; }
     const plan = await resolveIntent(intent);
     if (mine !== epoch) return;
@@ -276,6 +278,7 @@
 
   function speechState(event) {
     S.speech = event.state;
+    if (event.state === 'retrying') reader.forget(); // reconexão: o parcial da sessão anterior não vale para a leitura
     if (event.state === 'error' && S.listening) { S.open = true; S.error = { code: event.code, message: event.message }; shutdown(); }
     else if (event.state === 'listening') S.error = null;
     render();
@@ -448,6 +451,7 @@
     el.device.value = options.some(([value]) => value === S.deviceId) ? S.deviceId : '';
   }
   async function chooseDevice(id) {
+    if (id !== S.deviceId) H.voiceAdapt.reset(); // outra entrada, outro sinal: estimativas e evidências recomeçam
     S.deviceId = id;
     S.sameAsDefault = await H.voiceAudio.isDefault(id);
     if (H.voiceAudio.running || S.listening || S.testing) await H.voiceAudio.start(id);
@@ -552,16 +556,11 @@
   }
 
   function mountSettings(box) {
-    const level = () => Math.round((0.8 - H.auto.cfg.voiceSens) / 0.05) + 1;
     box.innerHTML = `<h3>Assistente de voz</h3>
       <p class="lead">O assistente ouve pelo reconhecimento de voz do navegador, só depois que você liga a escuta, e não grava áudio. Ele aprende com as correções do operador, para todas as vozes, guardando neste computador só o texto que foi ouvido e a referência certa. Em Chrome e Edge o áudio pode ser enviado a um serviço online.</p>
-      <div class="fx"><label for="vSens">Sensibilidade do acompanhamento: <b id="vSensValue">${level()}</b> de 9</label>
-      <input type="range" id="vSens" min="1" max="9" step="1" value="${level()}"></div>
-      <small>Maior sensibilidade avança o hino com menos palavras reconhecidas; menor exige mais certeza. O padrão é 6.</small>
-      <div class="row-actions"><button type="button" id="vSensReset">Restaurar padrão</button><button type="button" id="vLearnClear">Esquecer o que foi aprendido</button></div>`;
-    const slider = box.querySelector('#vSens'), value = box.querySelector('#vSensValue');
-    slider.oninput = () => { value.textContent = slider.value; H.auto.setSens(Math.round((0.8 - (Number(slider.value) - 1) * 0.05) * 100) / 100); };
-    box.querySelector('#vSensReset').onclick = () => { H.auto.setSens(H.auto.DEFAULT_SENS); slider.value = level(); value.textContent = level(); };
+      <div class="fx"><label>Sensibilidade automática</label></div>
+      <small>O acompanhamento do canto e da leitura se ajusta sozinho ao ritmo e à clareza de quem canta ou lê. Não há nada para regular.</small>
+      <div class="row-actions"><button type="button" id="vLearnClear">Esquecer o que foi aprendido</button></div>`;
     box.querySelector('#vLearnClear').onclick = () => { if (confirm('Apagar tudo o que o assistente aprendeu com as correções?')) { H.voiceLearn.clear(); H.toast('Aprendizado apagado.'); } };
   }
 

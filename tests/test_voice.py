@@ -799,6 +799,8 @@ class HymnFollowTest(VoiceCase):
     def test_a_whole_hymn_is_followed_even_when_words_are_misheard(self):
         # Antes: a última palavra do slide era obrigatória e a cobertura se perdia com uma palavra engolida; com
         # 10% de erro o acompanhamento parava no primeiro refrão e nunca mais voltava.
+        # Agora a última palavra continua sendo exigida: se o reconhecedor a perde, a tela fica no slide atual e a
+        # congregação, que segue cantando, a libera ao começar o próximo (recuperação por evidência nova).
         for rate, seed in [(0.10, 2), (0.15, 4)]:
             with self.subTest(rate=rate, seed=seed):
                 self.page.reload()
@@ -807,12 +809,21 @@ class HymnFollowTest(VoiceCase):
                 texts = self.start_singing()
                 labels = self.page.evaluate("H.rail.meta().slides.map((s) => s.label)")
                 for i, text in enumerate(texts):
-                    words = garble(text.replace('\n', ' ').split(), rate, seed * 100 + i)
+                    original = text.replace('\n', ' ').split()
+                    words = garble(original, rate, seed * 100 + i)
                     for n in range(3, len(words), 3):
                         self.say(' '.join(words[:n]), final=False)
                     self.say(' '.join(words))
                     self.page.clock.fast_forward(3000)
                     expected = labels[i + 1] if i + 1 < len(labels) else None
+                    if expected:
+                        lost = self.page.evaluate('H.state.slide && H.state.slide.label')
+                        if lost != expected:  # fim sem prova (última palavra ou linha perdida): o telão espera o começo do próximo
+                            self.assertEqual(lost, labels[i])
+                            following = garble(texts[i + 1].replace('\n', ' ').split(), rate, seed * 100 + i + 50)
+                            for n in range(1, 9):
+                                self.say(' '.join(following[:n]), final=False)
+                                self.page.clock.run_for(200)
                     self.page.wait_for_function('([want]) => (H.state.slide && H.state.slide.label) === want || (!want && !H.state.slide)', arg=[expected])
 
     def test_a_long_unrelated_speech_never_moves_the_lyrics(self):
@@ -1157,15 +1168,64 @@ class PanelTest(VoiceCase):
         self.page.click('#vHistoryClear')
         self.assertEqual(self.page.evaluate('H.voice.snapshot().history.length'), 0)
 
-    def test_sensitivity_setting_and_restore(self):
+    def test_sensitivity_is_automatic_and_there_is_nothing_to_regulate(self):
         self.page.click('#tabs [data-tab="config"]')
-        slider = self.page.locator('#vSens')
-        expect(slider).to_have_value('6')
-        slider.fill('9')
-        self.assertAlmostEqual(self.page.evaluate('H.auto.cfg.voiceSens'), 0.4)
-        self.page.click('#vSensReset')
-        expect(slider).to_have_value('6')
-        self.assertAlmostEqual(self.page.evaluate('H.auto.cfg.voiceSens'), 0.55)
+        section = self.page.locator('#voiceSettings')
+        expect(section).to_contain_text('Sensibilidade automática')
+        for gone in ['#vSens', '#vSensValue', '#vSensReset']:
+            self.assertEqual(self.page.locator(gone).count(), 0, gone)
+        self.assertEqual(section.locator('input[type=range]').count(), 0)
+        expect(section.locator('#vLearnClear')).to_be_visible()  # apagar o aprendizado coletivo continua lá
+        self.assertEqual(self.page.evaluate("[typeof H.auto.setSens, 'voiceSens' in H.auto.cfg, 'DEFAULT_SENS' in H.auto]"), ['undefined', False, False])
+        self.assertNotIn('voiceSens', json.loads(self.page.evaluate("localStorage.getItem('hw_auto') || '{}'")))
+
+    def test_existing_installations_with_a_saved_level_adapt_all_the_same(self):
+        """Perfis com a sensibilidade 1 (cobertura 0,80) e 9 (0,40) perdem o valor e mantêm todo o resto."""
+        learned = {'phrases': [{'tokens': ['luca', 'dose', 'quatro'], 'target': {'type': 'bible', 'ref': {'bi': 41, 'ch': 12, 'v1': 4, 'v2': None}}, 'count': 2}], 'pairs': []}
+        for level, coverage in [(1, 0.8), (9, 0.4)]:
+            with self.subTest(level=level):
+                ctx = self.make_context()
+                ctx.add_init_script("""(() => { if (!location.protocol.startsWith('http') || localStorage.getItem('hw_marcador')) return; localStorage.setItem('hw_marcador', '1');
+                  localStorage.setItem('hw_auto', JSON.stringify({ mode: 'voice', speed: 80, finishSong: 'stay', keep: true, showHeard: false, voiceSens: %s }));
+                  localStorage.setItem('hw_voiceLearn', %s); })()""" % (coverage, json.dumps(json.dumps(learned))))
+                page = ctx.new_page()
+                page.goto(self.url)
+                expect(page.locator('#projStatus')).to_contain_text('conectada')
+                saved = page.evaluate("H.ls.get('auto')")
+                self.assertNotIn('voiceSens', saved)
+                self.assertEqual({k: saved[k] for k in ('mode', 'speed', 'finishSong', 'keep', 'showHeard')}, {'mode': 'voice', 'speed': 80, 'finishSong': 'stay', 'keep': True, 'showHeard': False})
+                self.assertEqual(page.evaluate("'voiceSens' in H.auto.cfg"), False)
+                self.assertEqual(json.loads(page.evaluate("localStorage.getItem('hw_voiceLearn')")), learned)  # o aprendizado coletivo fica
+                ctx.close()
+
+    def test_old_level_never_blocks_the_follow_and_manual_mode_never_opens_the_microphone(self):
+        """Mesmo com o valor legado gravado, abrir o hino pelo cartão Automático em modo voz acompanha o canto."""
+        ctx = self.make_context()
+        ctx.add_init_script("""(() => { if (!location.protocol.startsWith('http') || localStorage.getItem('hw_marcador')) return; localStorage.setItem('hw_marcador', '1');
+          localStorage.setItem('hw_auto', JSON.stringify({ mode: 'voice', voiceSens: 0.8 })); })()""")
+        page = ctx.new_page()
+        page.goto(self.url)
+        expect(page.locator('#projStatus')).to_contain_text('conectada')
+        self.assertEqual(page.evaluate('__sr.starts'), 0)  # nada de microfone sem a ação do operador
+        page.click('#tabs [data-tab="harpa"]')
+        page.locator('#pane-harpa .tile[data-k="15"]').click()
+        page.locator('#pane-harpa .tile[data-k="15"]').click()
+        page.click('#autoBtn')
+        expect(page.locator('#autoStatus')).to_contain_text('Ouvindo')
+        texts = page.evaluate("H.rail.meta().slides.map((s) => s.blocks[0].text.replace(/\\n/g, ' '))")
+        lines = page.evaluate("H.rail.meta().slides[0].blocks[0].text.split('\\n')")
+        page.evaluate("(t) => __sr.say(t, false)", ' '.join(lines[:-1]))
+        page.wait_for_timeout(150)
+        self.assertEqual(page.evaluate('H.state.slide.label'), 'Estrofe 1 de 4')  # com 0,80 salvo ou não, falta a última linha
+        page.evaluate("(t) => __sr.say(t, true)", texts[0])
+        page.wait_for_function("H.state.slide.label === 'Coro'")
+        ctx.close()
+
+    def test_manual_mode_never_opens_the_microphone_even_after_the_migration(self):
+        self.open_panel()
+        self.assertEqual(self.page.evaluate('H.voice.snapshot().mode'), 'manual')
+        self.assertEqual(self.page.evaluate('[__sr.starts, __sr.active]'), [0, 0])
+        self.assertTrue(self.page.locator('#vToggle').is_disabled())
 
     def test_layout_fits_common_screens(self):
         for width, height in [(1366, 768), (1920, 1080)]:
@@ -1235,7 +1295,7 @@ class ReleaseTest(unittest.TestCase):
                 archive = Path(out) / f'AD-Kasper-11-{edition}.zip'
                 self.assertTrue(archive.exists(), archive)
                 names = zipfile.ZipFile(archive).namelist()
-                for required in ['js/voice.js', 'js/voice-nlu.js', 'js/voice-speech.js', 'js/voice-audio.js', 'js/voice-follow.js', 'css/voice.css']:
+                for required in ['js/voice.js', 'js/voice-nlu.js', 'js/voice-speech.js', 'js/voice-audio.js', 'js/voice-follow.js', 'js/voice-adapt.js', 'css/voice.css']:
                     self.assertIn(required, names)
                 self.assertFalse([n for n in names if 'claude' in n.lower() or 'kasper-11-claude' in n.lower()], names)
         # O cache gerado continua consistente.
@@ -1524,3 +1584,822 @@ class CollectiveLearningTest(VoiceCase):
         self.utter('Lukas capítulo doze versículo quatro', 14000)
         self.assertIsNone(self.shown())
         expect(self.page.locator('#vNote')).to_contain_text('Possível referência não entendida')
+
+
+class AdaptiveHymnTest(VoiceCase):
+    """Sensibilidade automática do canto: nenhuma regulagem, uma única escuta, e a tela só muda com o fim do texto.
+
+    Tudo com transcrições simuladas e relógio controlado: mede a decisão do aplicativo, não o áudio da igreja.
+    """
+
+    def start(self):
+        self.listen()
+        self.utter('Harpa Cristã quinze')
+        self.assertEqual(self.shown(), 'Estrofe 1 de 4')
+        self.raw = self.page.evaluate("H.rail.meta().slides.map((s) => s.blocks[0].text)")
+        self.labels = self.page.evaluate("H.rail.meta().slides.map((s) => s.label)")
+        self.page.evaluate("window.__moves = []; H.on('slide', (s) => __moves.push(s && s.label)); H.on('clear', () => __moves.push('<clear>'))")
+        return [text.replace('\n', ' ') for text in self.raw]
+
+    def params(self):
+        return self.page.evaluate("H.voiceAdapt.snapshot().song")
+
+    def words_of(self, i):
+        return self.raw[i].replace('\n', ' ').split()
+
+    def last_line_start(self, i):
+        lines = [line for line in self.raw[i].split('\n') if line.strip()]
+        return sum(len(line.split()) for line in lines[:-1])
+
+    def sing(self, i, step, pause_before_last=0, revise=0, words=None, expect_hold=True):
+        """Canta o slide i palavra por palavra e confere que a tela só muda quando o texto acaba."""
+        words = words or self.words_of(i)
+        last_line = self.last_line_start(i)
+        for n in range(1, len(words)):
+            heard = words[:n]
+            if revise and n > 4 and n % revise == 0:  # o reconhecedor troca uma palavra já dita e depois a corrige
+                wrong = list(heard)
+                wrong[-3] = wrong[-3] + 'x'
+                self.say(' '.join(wrong), final=False)
+                self.page.clock.run_for(step // 2)
+            self.say(' '.join(heard), final=False)
+            self.page.clock.run_for(step)
+            if n == last_line and pause_before_last:
+                self.page.clock.run_for(pause_before_last)
+            if expect_hold:
+                self.assertEqual(self.shown(), self.labels[i], f'antecipou no slide {i} após {n}/{len(words)} palavras')
+        self.say(' '.join(words), final=True)
+        self.page.clock.run_for(100)
+
+    def assert_advanced_to(self, i):
+        expected = self.labels[i] if i < len(self.labels) else None
+        self.page.wait_for_function('([want]) => (H.state.slide && H.state.slide.label) === want || (!want && !H.state.slide)', arg=[expected])
+
+    def test_one_listening_session_follows_fast_slow_a_pause_and_a_new_rhythm(self):
+        self.start()
+        self.assertEqual(self.page.evaluate('__sr.starts'), 1)
+        self.sing(0, 140)                               # canto rápido
+        self.assert_advanced_to(1)
+        self.sing(1, 1100, revise=4)                    # lento e com correções do reconhecedor
+        self.assert_advanced_to(2)
+        self.sing(2, 400, pause_before_last=9000)       # pausa antes da última linha, depois retoma
+        self.assert_advanced_to(3)
+        self.sing(3, 120)                               # volta a outro ritmo
+        self.assert_advanced_to(4)
+        self.assertEqual(self.page.evaluate('[__sr.starts, __moves]'), [1, ['Coro', 'Estrofe 2 de 4', 'Coro', 'Estrofe 3 de 4']])
+        self.assertEqual(self.page.evaluate('H.voice.snapshot().state'), 'listening')  # a escuta nunca foi religada nem calibrada
+
+    def test_the_reverse_order_slow_first_then_fast_is_followed_too(self):
+        self.start()
+        self.sing(0, 1300, revise=3)
+        self.assert_advanced_to(1)
+        self.sing(1, 150)
+        self.assert_advanced_to(2)
+        self.sing(2, 1000, pause_before_last=6000)
+        self.assert_advanced_to(3)
+        self.sing(3, 100)
+        self.assert_advanced_to(4)
+        self.assertEqual(self.page.evaluate('__moves'), ['Coro', 'Estrofe 2 de 4', 'Coro', 'Estrofe 3 de 4'])
+
+    def test_the_parameters_follow_a_sustained_change_of_rhythm_and_come_back(self):
+        self.start()
+        initial = self.params()
+        self.assertEqual((initial['confirm'], round(initial['tol'], 2)), (2, 0.2))  # partida conservadora
+        self.sing(0, 140); self.sing(1, 140)
+        fast = self.params()
+        self.sing(2, 1400, revise=3)                    # outra pessoa: lenta e instável
+        slow = self.params()
+        self.sing(3, 130); self.sing(4, 130)            # e de novo rápida e estável
+        again = self.params()
+        self.assertGreater(fast['pace'], 3.0)
+        self.assertLess(slow['pace'], fast['pace'] / 2)
+        self.assertGreater(slow['instab'], fast['instab'] + 0.2)
+        self.assertEqual(fast['confirm'], 1)
+        self.assertGreaterEqual(slow['confirm'], 2)
+        self.assertGreater(slow['confirm'] + slow['recover'], fast['confirm'] + fast['recover'])
+        self.assertEqual(again['confirm'], 1)
+        self.assertGreater(again['pace'], slow['pace'] * 2)
+        for snap in (initial, fast, slow, again):  # sempre limitados
+            self.assertTrue(0.12 <= snap['tol'] <= 0.35 and 2.5 <= snap['look'] <= 6 and snap['confirm'] in (1, 2, 3) and 3 <= snap['recover'] <= 5, snap)
+        print('\nparâmetros do canto (partida, rápido, lento, rápido de novo):',
+              [(round(s['pace'], 1), round(s['instab'], 2), s['confirm'], s['recover']) for s in (initial, fast, slow, again)])
+
+    def ambiguous_events_needed(self, history):
+        """Quantos reenvios do mesmo parcial ambíguo (estrofe completa, última palavra só aproximada) o telão pede."""
+        self.page.reload()
+        expect(self.page.locator('#projStatus')).to_contain_text('conectada')
+        self.page.clock.install()
+        texts = self.start()
+        if history == 'fixed':
+            self.page.evaluate("H.voiceAdapt.freeze('song', H.voiceAdapt.tracker('song').params())")
+            self.page.evaluate('H.rail.go(4)')           # sem histórico: mesmo slide, parâmetros de partida congelados
+        else:
+            for i in range(4):
+                self.sing(i, 130 if history == 'fast' else 1300, revise=0 if history == 'fast' else 3)
+                self.assert_advanced_to(i + 1)
+        words = self.words_of(4)
+        words[-1] = words[-1].rstrip('.,;:!?') + 'a'    # "achei" ouvido como "acheia"
+        self.assertEqual(self.shown(), self.labels[4])
+        fillers = ['ahn', 'hum', 'eh', 'ahn', 'hum', 'eh']
+        for distinct in range(1, 8):                    # cada variante muda o parcial sem mudar a prova; cada uma é enviada 3 vezes
+            text = ' '.join(words + fillers[:distinct - 1])
+            for resend in range(3):
+                self.say(text, final=False)
+                self.page.clock.run_for(60)
+                if self.shown() != self.labels[4]:
+                    return distinct, resend
+        return None
+
+    def test_the_same_ambiguous_evidence_waits_longer_for_a_slow_unstable_singer(self):
+        fast, slow, fixed = (self.ambiguous_events_needed(h) for h in ('fast', 'slow', 'fixed'))
+        print('\nparciais DIFERENTES até avançar (ritmo rápido, lento e instável, parâmetros fixos):', fast, slow, fixed)
+        # Sempre na primeira vez que um parcial novo chega (resend 0): reenviar o mesmo parcial nunca decide.
+        self.assertEqual((fast, slow, fixed), ((2, 0), (4, 0), (3, 0)))
+
+    def test_resending_the_same_partial_never_confirms_an_ambiguous_transition(self):
+        self.start()
+        self.page.evaluate("H.voiceAdapt.freeze('song', { ...H.voiceAdapt.tracker('song').params(), confirm: 1 })")  # o mais ágil possível
+        self.sing(0, 130); self.assert_advanced_to(1)
+        self.sing(1, 130); self.assert_advanced_to(2)
+        words = self.words_of(2)                          # estrofe 2: termina em "cruz."
+        approx = list(words); approx[-1] = 'cruzes'      # última palavra só aproximada: ambíguo
+        self.say(' '.join(approx), final=False)
+        for _ in range(40):                               # o mesmo parcial, de novo e de novo, por 1 minuto
+            self.say(' '.join(approx), final=False)
+            self.page.clock.run_for(1500)
+            self.assertEqual(self.shown(), self.labels[2], 'o reenvio idêntico confirmou a transição')
+        self.say(' '.join(approx), final=True)            # o resultado final do reconhecedor, sim, fecha a prova
+        self.assert_advanced_to(3)
+        # E o parcial incompleto reenviado também nunca avança nada.
+        self.page.evaluate('H.rail.go(4)')
+        short = self.words_of(4)[:-2]
+        for _ in range(40):
+            self.say(' '.join(short), final=False)
+            self.page.clock.run_for(1500)
+        self.assertEqual(self.shown(), self.labels[4])
+
+    def noisy_run(self, adaptive):
+        """Estrofes cantadas com uma de cada quatro palavras perdidas fora da última linha."""
+        self.page.reload()
+        expect(self.page.locator('#projStatus')).to_contain_text('conectada')
+        self.page.clock.install()
+        self.start()
+        if not adaptive:
+            self.page.evaluate("H.voiceAdapt.freeze('song', H.voiceAdapt.tracker('song').params())")
+        outcomes = []
+        for i in range(3):
+            words = self.words_of(i)
+            cut = self.last_line_start(i)
+            heard = [w for k, w in enumerate(words) if k >= cut or k % 4 != 1]
+            self.sing(i, 300, words=heard, expect_hold=False)
+            self.page.clock.run_for(2500)
+            outcomes.append(self.shown() != self.labels[i])
+            if not outcomes[-1]:
+                break
+        return outcomes, self.params()
+
+    def test_recurrent_omissions_widen_the_tolerance_in_the_middle_only(self):
+        fixed, _ = self.noisy_run(False)
+        adaptive, snap = self.noisy_run(True)
+        print('\nomissões de 25%: parâmetros fixos avançaram', fixed, '| adaptativo avançou', adaptive, '| tol', round(snap['tol'], 2))
+        self.assertEqual(fixed, [False])                # com a tolerância de partida, 25% perdidos no meio seguram o slide
+        self.assertEqual(adaptive, [True, True, True])  # e depois de omissões recorrentes, o mesmo texto é aceito
+        self.assertGreater(snap['tol'], 0.3)
+        self.assertLessEqual(snap['tol'], 0.35)
+
+    def test_the_tolerance_never_lets_the_last_line_or_last_word_go(self):
+        self.start()
+        self.sing(0, 200, words=[w for k, w in enumerate(self.words_of(0)) if k % 4 != 1], expect_hold=False)
+        self.assert_advanced_to(1)                      # a tolerância ficou larga
+        self.assertGreater(self.params()['tol'], 0.25)
+        for i in (1, 2):                                # com ela larga: estrofe sem a última palavra, sem a última linha
+            words = self.words_of(i)
+            self.say(' '.join(words[:-1]), final=True)
+            self.page.clock.run_for(8000)
+            self.assertEqual(self.shown(), self.labels[i], 'sem a última palavra')
+            self.say(' '.join(words[:self.last_line_start(i)]), final=True)
+            self.page.clock.run_for(8000)
+            self.assertEqual(self.shown(), self.labels[i], 'sem a última linha')
+            self.say(' '.join(words), final=True)
+            self.assert_advanced_to(i + 1)
+
+    def test_a_long_pause_and_the_passing_of_time_bring_the_estimates_back_to_the_default(self):
+        self.start()
+        self.sing(0, 130); self.sing(1, 130)
+        self.assertEqual(self.params()['confirm'], 1)
+        self.page.clock.fast_forward(400000)            # sem nenhuma evidência: volta sozinho, devagar
+        self.assertEqual(self.params()['confirm'], 2)
+        self.sing(2, 130)                               # e a próxima fala já recomeça do padrão (pausa longa descarta os dados)
+        self.page.clock.fast_forward(100000)
+        self.say('irmãos a paz do senhor', final=False)
+        snap = self.page.evaluate("H.voiceAdapt.snapshot().song")
+        self.assertEqual(snap['samples']['pace'], 0)
+        self.assertEqual(snap['confirm'], 2)
+
+    def test_manual_click_then_a_late_final_does_not_count_for_the_next_slide(self):
+        self.start()
+        words = self.words_of(0)
+        cut = self.last_line_start(0)
+        self.say(' '.join(words[:cut]), final=False)
+        self.page.click('#cNext')
+        self.assertEqual(self.shown(), 'Coro')
+        self.say(' '.join(words), final=True)           # o final da mesma fala chega depois do clique
+        self.page.clock.run_for(5000)
+        self.assertEqual(self.shown(), 'Coro')
+        self.assertEqual(self.page.evaluate('__moves'), ['Coro'])
+
+    def test_a_result_that_crosses_the_transition_keeps_only_the_new_part_for_the_next_slide(self):
+        self.start()
+        first, second = self.words_of(0), self.words_of(1)
+        self.say(' '.join(first[:-1]), final=False)
+        self.page.clock.run_for(200)
+        self.say(' '.join(first + second[:6]), final=False)      # a mesma fala segue para o coro
+        self.assertEqual(self.shown(), 'Coro')
+        self.say(' '.join(first + second[:-1]), final=False)
+        self.page.clock.run_for(400)
+        self.assertEqual(self.shown(), 'Coro')                    # o que valeu para a estrofe não vale de novo
+        self.say(' '.join(first + second), final=True)
+        self.assert_advanced_to(2)
+        self.assertEqual(self.page.evaluate('__moves'), ['Coro', 'Estrofe 2 de 4'])
+
+    def test_revisions_shrinking_partials_and_a_duplicated_final_move_the_screen_once(self):
+        self.start()
+        words = self.words_of(0)
+        self.say(' '.join(words[:12]), final=False)
+        self.say(' '.join(words[:9]), final=False)                # o parcial encolhe
+        self.say(' '.join(words[:10] + ['zzzz']), final=False)    # e uma palavra é corrigida depois
+        self.say(' '.join(words), final=False)
+        self.assert_advanced_to(1)
+        self.say(' '.join(words), final=True)                     # o final repete o parcial
+        self.say(' '.join(words), final=True, index=0)            # e é reenviado no mesmo índice
+        self.page.clock.run_for(3000)
+        self.assertEqual(self.page.evaluate('__moves'), ['Coro'])
+
+    def test_the_chorus_sung_again_is_not_blocked_and_never_skips_a_slide(self):
+        self.start()
+        self.sing(0, 200); self.assert_advanced_to(1)
+        chorus = self.words_of(1)
+        self.say(' '.join(chorus), final=True)                    # coro cantado: vai para a estrofe 2
+        self.assert_advanced_to(2)
+        self.say(' '.join(chorus), final=True)                    # e cantado de novo, antes da estrofe 2
+        self.page.clock.run_for(6000)
+        self.assertEqual(self.shown(), 'Estrofe 2 de 4')
+        self.sing(2, 200); self.assert_advanced_to(3)
+        self.assertEqual(self.page.evaluate('__moves'), ['Coro', 'Estrofe 2 de 4', 'Coro'])
+
+    def test_an_omitted_ending_is_recovered_only_by_a_new_distinctive_start(self):
+        self.start()
+        words = self.words_of(0)
+        self.say(' '.join(words[:-1]), final=True)                # a última palavra se perdeu
+        self.page.clock.run_for(15000)
+        self.assertEqual(self.shown(), 'Estrofe 1 de 4')
+        self.say('palavras sem relação com o hino que estão sendo ditas', final=True)
+        self.page.clock.run_for(5000)
+        self.assertEqual(self.shown(), 'Estrofe 1 de 4')
+        start = self.words_of(1)
+        self.say(' '.join(start[:5]), final=False)               # o coro começa: prova nova e distintiva...
+        self.page.clock.run_for(100)
+        self.assertEqual(self.shown(), 'Estrofe 1 de 4')         # ...mas um único parcial ainda não basta
+        self.say(' '.join(start[:5]), final=False)
+        self.page.clock.run_for(100)
+        self.assertEqual(self.shown(), 'Estrofe 1 de 4')         # e repetir o mesmo parcial também não
+        self.say(' '.join(start[:7]), final=False)
+        self.page.clock.run_for(100)
+        self.say(' '.join(start[:9]), final=False)               # parciais diferentes que mantêm a prova confirmam
+        self.assert_advanced_to(1)
+        self.assertEqual(self.page.evaluate('__moves'), ['Coro'])
+
+    def test_only_one_step_forward_even_when_a_later_slide_is_sung(self):
+        self.start()
+        later = self.words_of(2)                                   # a segunda estrofe cantada com a primeira na tela
+        self.say(' '.join(later[:-1]), final=False)
+        self.page.clock.run_for(500)
+        self.assertEqual(self.shown(), 'Estrofe 1 de 4')           # nunca para i+1 por coincidir com um slide futuro
+        self.say(' '.join(later), final=True)
+        self.page.clock.run_for(2000)
+        self.assertIn(self.shown(), ('Estrofe 1 de 4', 'Coro'))    # no máximo o passo único; reposicionar exige estrofe completa, exata e incompatível
+        self.assertNotIn('Estrofe 2 de 4', self.page.evaluate('__moves'))
+
+    def test_the_end_of_the_song_follows_the_configured_finish(self):
+        self.start()
+        n = len(self.labels)
+        self.page.evaluate(f"H.rail.go({n - 1})")
+        words = self.words_of(n - 1)
+        self.say(' '.join(words[:-1]), final=True)
+        self.page.clock.run_for(5000)
+        self.assertEqual(self.shown(), self.labels[n - 1])          # o último slide também espera a última palavra
+        self.say(' '.join(words), final=True)
+        self.page.wait_for_function('() => !H.state.slide')         # finalização padrão: papel de parede
+
+    def test_silence_loudness_and_the_meter_never_move_the_screen_but_text_alone_does(self):
+        self.start()
+        self.page.clock.fast_forward(60000)                         # silêncio longo, com o medidor ligado
+        self.assertEqual(self.shown(), 'Estrofe 1 de 4')
+        self.page.clock.run_for(5000)
+        self.assertEqual(self.shown(), 'Estrofe 1 de 4')
+        self.say(self.raw[0].replace('\n', ' '), final=True)         # sem nenhum campo de confiança nem de áudio
+        self.assert_advanced_to(1)
+
+    def test_audio_is_not_an_input_of_the_follow_code(self):
+        for name in ('auto.js', 'voice-adapt.js', 'voice-follow.js'):
+            source = (ROOT / 'js' / name).read_text('utf-8')
+            for forbidden in ('voiceAudio', 'getFloatTimeDomainData', 'AnalyserNode', 'peak', 'confidence'):
+                self.assertNotIn(forbidden, source, f'{name} usa {forbidden}')
+
+    def test_reconnection_drops_the_unfinished_partial_but_keeps_confirmed_text(self):
+        self.start()
+        words = self.words_of(0)
+        cut = self.last_line_start(0)
+        # Parcial de uma sessão que cai: não vale na sessão nova.
+        self.say(' '.join(words[:cut]), final=False)
+        self.page.evaluate('__sr.drop()')
+        self.page.clock.run_for(1500)
+        self.assertTrue(self.page.evaluate('__sr.active') >= 1)
+        self.say(' '.join(words[cut:]), final=True)
+        self.page.clock.run_for(3000)
+        self.assertEqual(self.shown(), 'Estrofe 1 de 4')
+        # O que o reconhecedor já confirmou (final) antes de cair continua valendo: pausa antes da última linha.
+        self.page.evaluate('H.rail.go(0)')
+        self.say(' '.join(words[:cut]), final=True)
+        self.page.evaluate('__sr.drop()')
+        self.page.clock.run_for(1500)
+        self.say(' '.join(words[cut:]), final=True)
+        self.assert_advanced_to(1)
+
+    def test_changing_the_listening_session_or_the_input_restarts_the_estimates(self):
+        self.start()
+        self.sing(0, 130); self.sing(1, 130)
+        self.assertEqual(self.params()['confirm'], 1)
+        self.page.evaluate('H.voiceAdapt.reset()')                  # troca de entrada
+        snap = self.params()
+        self.assertEqual((snap['confirm'], snap['samples']['pace']), (2, 0))
+        self.sing(2, 130)
+        self.page.click('#vToggle')                                  # desliga a escuta: nova escuta, nova base
+        expect(self.page.locator('#vState')).to_have_attribute('data-state', 'off')
+        self.assertEqual(self.params()['samples']['pace'], 0)
+
+    def test_the_full_catalog_ends_only_with_the_last_word_and_advances_once_with_the_whole_text(self):
+        result = self.page.evaluate("""() => {
+          const words = (s) => H.norm(s).split(/[^a-z]+/).filter(Boolean);
+          const P = H.voiceAdapt.tracker('song').params();
+          const out = { cases: 0, early: 0, skipped: 0, full: 0, replay: 0, replayEarly: 0, noWordLine: 0 };
+          const slidesOf = (h) => {                               // as mesmas estrofes e o mesmo gerador de slides do aplicativo
+            const stanzas = [];
+            (h.estrofes || []).forEach((e, i) => { stanzas.push({ text: e }); if (i === 0 && h.coro) stanzas.push({ text: h.coro, coro: true }); });
+            if (!stanzas.length && h.coro) stanzas.push({ text: h.coro, coro: true });
+            return H.buildSlides(stanzas, 'Harpa Cristã ' + h.numero, H.state.style.repeatChorus);
+          };
+          for (const hymn of H.harpa.all()) {
+            const slides = slidesOf(hymn);
+            for (let i = 0; i + 1 < slides.length; i++) {
+              const lines = H.auto.lyricLines(slides[i].blocks[0].text);  // só o que é cantado: sem ponto isolado nem crédito
+              if (slides[i].label === 'Coro' || lines.length < 2) continue;
+              out.cases++;
+              const prefix = lines.slice(0, -1).flat(), all = lines.flat();
+              const early = H.auto.judge(slides, i, prefix, P).verdict;
+              if (early) { out.early++; if (early.to !== i + 1) out.skipped++; }
+              const full = H.auto.judge(slides, i, all, P).verdict;
+              if (full && full.to === i + 1 && full.kind === 'clean') out.full++;
+              if (out.cases % 5 === 0) {                      // um replay palavra por palavra em uma de cada cinco estrofes
+                out.replay++;
+                for (let n = 2; n < all.length; n++) { if (H.auto.judge(slides, i, all.slice(0, n), P).verdict) { out.replayEarly++; break; } }
+              }
+            }
+          }
+          return out;
+        }""")
+        print('\nacervo (juiz, texto exato):', result)
+        self.assertGreater(result['cases'], 2000)
+        self.assertEqual(result['early'], 0)
+        self.assertEqual(result['skipped'], 0)
+        self.assertEqual(result['replayEarly'], 0)
+        self.assertEqual(result['full'], result['cases'])
+
+    def test_hesitations_widen_the_alignment_window_and_clean_singing_narrows_it_again(self):
+        self.start()
+        base = self.params()['look']
+        for i in (0, 1):                                  # muitas palavras a mais: "ahn", repetições
+            noisy = []
+            for k, w in enumerate(self.words_of(i)):
+                noisy.append(w)
+                if k % 2:
+                    noisy.append('ahn')
+            self.sing(i, 300, words=noisy, expect_hold=False)
+            self.page.clock.run_for(1500)
+        wide = self.params()['look']
+        self.assertGreater(wide, base + 0.4)
+        self.assertLessEqual(wide, 6)
+        for i in (2, 3, 4):
+            self.sing(i, 200)
+            self.assert_advanced_to(i + 1)
+        self.assertLess(self.params()['look'], wide - 0.3)
+
+    def test_the_served_files_are_the_ones_loaded_and_match_the_offline_cache(self):
+        got = self.page.evaluate("""async () => {
+          const sw = await (await fetch('sw.js', { cache: 'no-store' })).text();
+          const listed = JSON.parse(sw.slice(sw.indexOf('{'), sw.indexOf('};') + 1));
+          const out = {};
+          for (const name of ['js/voice-adapt.js', 'js/auto.js', 'js/voice-follow.js', 'js/voice.js']) {
+            const bytes = await (await fetch(name, { cache: 'no-store' })).arrayBuffer();
+            const digest = await crypto.subtle.digest('SHA-256', bytes);
+            out[name] = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('') === listed[name];
+          }
+          out.loaded = [typeof H.voiceAdapt, typeof H.auto.judge, typeof H.auto.setSens, [...document.scripts].some((s) => s.src.endsWith('js/voice-adapt.js'))];
+          return out;
+        }""")
+        self.assertEqual(got.pop('loaded'), ['object', 'function', 'undefined', True])
+        self.assertTrue(all(got.values()), got)
+
+
+class AdaptiveReadingTest(VoiceCase):
+    """Leitura bíblica: o versículo só passa depois da última palavra, a qualquer ritmo."""
+
+    OVERRIDES = {(42, 3, i + 1): text for i, text in enumerate(JOAO_3)}
+
+    def start_reading(self):
+        self.listen()
+        self.utter('João três versículo um')
+        self.expect_shown('João 3:1')
+
+    def verse(self):
+        return int(self.shown().split(':')[-1])
+
+    def read(self, k, step, words=None, stutter=False):
+        words = words or JOAO_3[k].split()
+        for n in range(1, len(words)):
+            heard = words[:n]
+            if stutter and n > 3 and n % 5 == 0:
+                heard = heard + [heard[-1]]                         # gagueira: a última palavra se repete
+            self.say(' '.join(heard), final=False)
+            self.page.clock.run_for(step)
+            self.assertEqual(self.verse(), k + 1, f'antecipou no versículo {k + 1} com {n}/{len(words)} palavras')
+        self.say(' '.join(words), final=True)
+        self.page.wait_for_function('([want]) => H.state.slide && H.state.slide.label === want', arg=[f'João 3:{k + 2}'])
+
+    def test_slow_then_fast_reading_never_runs_ahead_even_in_similar_verses(self):
+        self.start_reading()
+        for k, step in enumerate([900, 1100, 250, 130, 130, 1200, 150, 150]):  # os versículos 3 e 5 são quase iguais
+            self.read(k, step, stutter=(k % 2 == 1))
+
+    def test_a_prefix_of_all_but_the_last_word_stays_and_the_next_verse_start_recovers(self):
+        self.start_reading()
+        words = JOAO_3[0].split()
+        self.say(' '.join(words[:-1]), final=True)
+        self.page.clock.run_for(20000)
+        self.assertEqual(self.verse(), 1)
+        self.say(' '.join(JOAO_3[1].split()[:4]), final=False)       # o versículo seguinte começa: prova nova
+        self.page.wait_for_function('() => H.state.slide.label === "João 3:2"')
+
+    def test_the_reading_parameters_respond_to_the_pace(self):
+        self.start_reading()
+        for k in range(3):
+            self.read(k, 140)
+        fast = self.page.evaluate('H.voiceAdapt.snapshot().read')
+        for k in range(3, 6):
+            self.read(k, 1500, stutter=True)
+        slow = self.page.evaluate('H.voiceAdapt.snapshot().read')
+        print('\nleitura (rápido, lento):', [(round(s['pace'], 1), round(s['instab'], 2), s['confirm']) for s in (fast, slow)])
+        self.assertGreater(fast['pace'], slow['pace'] * 2)
+        self.assertGreaterEqual(slow['confirm'], fast['confirm'])
+
+    def test_the_end_of_a_verse_needs_the_last_word_in_the_synthetic_case_too(self):
+        self.listen()
+        self.utter('Lucas doze versículo seis')
+        self.expect_shown('Lucas 12:6 – ACF')
+        words = verse_words(6).split()
+        self.say(' '.join(words[:-1]), final=False)                  # 7 de 8 palavras: continua no atual
+        self.page.clock.run_for(5000)
+        self.assertEqual(self.shown(), 'Lucas 12:6')
+        self.say(' '.join(words[:-1]), final=True)
+        self.page.clock.run_for(5000)
+        self.assertEqual(self.shown(), 'Lucas 12:6')
+        self.say(' '.join(words), final=True)
+        self.expect_shown('Lucas 12:7 – ACF')
+
+    def test_bible_hymn_bible_does_not_carry_the_progress_from_one_text_to_the_other(self):
+        self.listen()
+        self.utter('Lucas doze versículo seis')
+        self.expect_shown('Lucas 12:6 – ACF')
+        words = verse_words(6).split()
+        self.say(' '.join(words[:-1]), final=False)                  # sete palavras do versículo 6
+        self.page.clock.run_for(300)
+        self.utter('Harpa Cristã quinze')
+        self.assertEqual(self.shown(), 'Estrofe 1 de 4')
+        lines = self.page.evaluate("H.rail.meta().slides[0].blocks[0].text.split('\\n')")
+        self.say(' '.join(lines[:-1]).replace('\n', ' '), final=False)  # a estrofe sem a última linha
+        self.page.clock.run_for(300)
+        self.assertEqual(self.shown(), 'Estrofe 1 de 4')
+        self.utter('Lucas doze versículo seis')
+        self.expect_shown('Lucas 12:6 – ACF')
+        self.say(words[-1], final=False)                              # só a última palavra do versículo
+        self.page.clock.run_for(3000)
+        self.assertEqual(self.shown(), 'Lucas 12:6')                  # a sobra de antes não conta
+        self.utter('Harpa Cristã quinze')
+        self.say(lines[-1], final=False)                              # só a última linha da estrofe
+        self.page.clock.run_for(3000)
+        self.assertEqual(self.shown(), 'Estrofe 1 de 4')
+
+
+class AdaptiveLedgerTest(VoiceCase):
+    """O razão de resultados: revisão, reenvio e fala nova são coisas diferentes."""
+
+    def test_revisions_repeats_and_new_speech_are_told_apart(self):
+        got = self.page.evaluate("""() => {
+          const ledger = H.voiceAdapt.ledger((t) => t.split(' ').filter(Boolean));
+          const feed = (type, text, key) => { const u = ledger.feed({ type, text, key }); return [u.isNew, u.grown, u.revised, u.shrank, u.duplicate]; };
+          const out = {};
+          out.first = feed('interim', 'a b c', '1:0');
+          out.grow = feed('interim', 'a b c d', '1:0');
+          out.repeat = feed('interim', 'a b c d', '1:0');
+          out.fix = feed('interim', 'a x c d e', '1:0');
+          out.shrink = feed('interim', 'a x c', '1:0');
+          out.final = feed('final', 'a x c d e f', '1:0');
+          out.words = ledger.words().join(' ');
+          ledger.consumeTo(4);
+          out.afterUse = ledger.words().join(' ');
+          out.sameKeyAgain = feed('interim', 'a x c d e f g', '1:0'); // a mesma fala cresce depois do que já valeu
+          out.fresh = ledger.words().join(' ');
+          out.again = feed('final', 'a b c', '1:1');                   // o mesmo texto em outro índice é fala nova
+          out.newWords = ledger.words().join(' ');
+          out.settledFinal = ledger.settled(6);                         // tudo isso veio de resultados finais
+          feed('interim', 'p q', '1:2');
+          out.settledPartial = ledger.settled(8);                       // 'p q' ainda é parcial
+          feed('interim', 'x y', '2:0');                               // sessão nova: o parcial antigo sai, o final fica
+          out.reconnect = ledger.words().join(' ');
+          return out;
+        }""")
+        self.assertEqual(got['first'], [True, 3, False, False, False])
+        self.assertEqual(got['grow'], [False, 1, False, False, False])
+        self.assertEqual(got['repeat'], [False, 0, False, False, True])
+        self.assertEqual(got['fix'], [False, 1, True, False, False])
+        self.assertEqual(got['shrink'], [False, 0, False, True, False])
+        self.assertEqual(got['words'], 'a x c d e f')
+        self.assertEqual(got['afterUse'], 'e f')
+        self.assertEqual(got['fresh'], 'e f g')
+        self.assertEqual(got['again'], [True, 3, False, False, False])
+        self.assertEqual(got['newWords'], 'e f g a b c')
+        self.assertEqual((got['settledFinal'], got['settledPartial']), (True, False))
+        self.assertEqual(got['reconnect'], 'e f g a b c x y')
+
+    def test_estimator_is_bounded_smooth_and_needs_recent_consistent_data(self):
+        got = self.page.evaluate("""() => {
+          const t = H.voiceAdapt.tracker('song'); t.reset();
+          const out = { steps: [], sparse: null, varied: null, bad: [] };
+          const update = (grown, revised = false) => ({ key: 'k', isNew: false, final: false, grown, revised, shrank: false, duplicate: false });
+          let now = 1000;
+          t.observe({ key: 'k', isNew: true, final: false, grown: 1, revised: false, shrank: false, duplicate: false }, now);
+          // dado escasso: uma amostra mal move a estimativa
+          now += 400; t.observe(update(1), now);
+          out.sparse = t.snapshot(now).pace;
+          // dados consistentes: 2,5 palavras/s por muito tempo
+          for (let i = 0; i < 40; i++) { now += 400; t.observe(update(1), now); }
+          out.consistent = t.snapshot(now).pace;
+          // dados variados: alterna 0,4 e 4 palavras/s; a estimativa fica entre os dois
+          for (let i = 0; i < 40; i++) { now += i % 2 ? 250 : 1000; t.observe(update(1), now); }
+          out.varied = t.snapshot(now).pace;
+          // atrasos anormais e pausas não viram amostra
+          t.reset();
+          t.observe({ key: 'k', isNew: true, final: false, grown: 1, revised: false, shrank: false, duplicate: false }, 0);
+          t.observe(update(1), 400);
+          const before = t.snapshot(400).samples.pace;
+          t.observe(update(3), 30400); t.observe(update(3), 38400);
+          out.ignored = t.snapshot(38400).samples.pace - before;
+          t.reset(); now = 100000;
+          t.observe({ key: 'k', isNew: true, final: false, grown: 1, revised: false, shrank: false, duplicate: false }, now);
+          // entregas agrupadas (menos de 300 ms) não inflam o ritmo
+          now += 400; t.observe(update(1), now);
+          for (let i = 0; i < 5; i++) { now += 20; t.observe(update(1), now); }
+          out.batched = t.snapshot(now).pace;
+          // muda para uma voz muito mais lenta: segue a mudança sem ficar presa à primeira
+          for (let i = 0; i < 30; i++) { now += 1800; t.observe(update(1), now); }
+          out.changed = t.snapshot(now).pace;
+          for (const s of [out.sparse, out.consistent, out.varied, out.batched, out.changed]) if (!(s > 0.05 && s < 12)) out.bad.push(s);
+          return out;
+        }""")
+        self.assertEqual(got['bad'], [])
+        self.assertGreater(got['sparse'], 1.3)                  # com uma amostra, continua perto da partida (1,6)
+        self.assertLess(got['sparse'], 1.9)
+        self.assertGreater(got['consistent'], 2.2)              # com dados consistentes, vai para onde eles estão
+        self.assertTrue(0.6 < got['varied'] < 3.5, got['varied'])
+        self.assertEqual(got['ignored'], 0)                     # 30 s e 8 s sem fala (atraso anormal, pausa) não viram amostra de ritmo
+        self.assertLess(got['batched'], 4)
+        self.assertLess(got['changed'], 1.0)                    # acompanha a troca de pessoa
+
+
+class CatalogNormalizationTest(VoiceCase):
+    """Auditoria do acervo (640 hinos): o que não é cantado não pode virar palavra obrigatória.
+
+    A letra projetada não muda (o ponto isolado e o crédito de autoria continuam no telão); só o modelo do
+    acompanhamento ignora a pontuação sozinha, os créditos e a marcação "(bis)", e repete a linha marcada.
+    """
+
+    def follow(self, number, label):
+        self.listen()
+        self.page.evaluate(f"H.harpa.lib.select({number}, true)")
+        self.assertTrue(self.page.evaluate('H.auto.follow(true)'))
+        self.labels = self.page.evaluate("H.rail.meta().slides.map((s) => s.label)")
+        self.raw = self.page.evaluate("H.rail.meta().slides.map((s) => s.blocks[0].text)")
+        self.index = self.labels.index(label)
+        self.page.evaluate(f'H.rail.go({self.index})')
+        self.assertEqual(self.shown(), label)
+
+    def real_lines(self, credit_prefixes=('Autor:',)):
+        return [line for line in self.raw[self.index].split('\n')
+                if any(ch.isalpha() for ch in line) and not line.startswith(credit_prefixes)]
+
+    def assert_text_is_preserved(self, fragment):
+        self.assertIn(fragment, self.page.evaluate('H.state.slide.blocks[0].text'))
+        self.assertIn(fragment, self.raw[self.index])
+
+    def sing_lines(self, lines, final=True):
+        self.say(' '.join(lines), final=final)
+        self.page.clock.run_for(3000)
+
+    def check_stanza(self, number, label, preserved, expected_next):
+        self.follow(number, label)
+        lines = self.real_lines()
+        self.assert_text_is_preserved(preserved)
+        self.sing_lines(lines[:-1])                       # falta a última linha cantável
+        self.assertEqual(self.shown(), label)
+        self.sing_lines(lines[-1:])                       # agora está completa: avança uma vez, sem esperar crédito nem ponto
+        if expected_next is None:
+            self.page.wait_for_function('() => !H.state.slide')
+        else:
+            self.assertEqual(self.shown(), expected_next)
+
+    def test_hymn_295_stanza_2_last_line_is_only_a_period(self):
+        self.check_stanza(295, 'Estrofe 2 de 5', '\n.', 'Coro')
+
+    def test_hymn_380_stanza_4_last_line_is_only_a_period(self):
+        self.check_stanza(380, 'Estrofe 4 de 7', '\n.', 'Estrofe 5 de 7')
+
+    def test_hymn_15_stanza_4_credit_is_inside_the_lyrics(self):
+        self.check_stanza(15, 'Estrofe 4 de 4', 'Autor: D.I.W Dr Isaac Watts', 'Coro')
+
+    def test_hymn_33_last_stanza_credit_is_inside_the_lyrics_and_the_song_ends(self):
+        self.check_stanza(33, 'Estrofe 5 de 5', 'Autor: F.C Fanny Crosby', None)
+
+    def test_the_credit_alone_never_moves_the_screen_and_is_not_required(self):
+        self.follow(15, 'Estrofe 4 de 4')
+        self.sing_lines(['Autor', 'D.I.W', 'Dr', 'Isaac', 'Watts'])
+        self.assertEqual(self.shown(), 'Estrofe 4 de 4')
+        lines = self.real_lines()
+        self.sing_lines(lines[:-1] + ['Autor: D.I.W Dr Isaac Watts'])   # a última linha cantável continua faltando
+        self.assertEqual(self.shown(), 'Estrofe 4 de 4')
+
+    def test_a_marked_repetition_is_sung_twice_before_the_chorus_passes(self):
+        self.follow(620, 'Coro')                          # "Eu vou chegar à Glória (bis)"
+        once = [line.replace('(bis)', '').strip() for line in self.raw[self.index].split('\n')]
+        self.sing_lines(once)
+        self.assertEqual(self.shown(), 'Coro')            # cantada uma vez só: ainda falta a repetição
+        twice = once[:3] + [once[2]] + once[3:]
+        self.page.evaluate(f'H.rail.go({self.index})')
+        self.sing_lines(twice)
+        self.assertEqual(self.shown(), self.labels[self.index + 1])
+
+    def test_the_normalization_keeps_the_original_text_and_drops_only_what_is_not_sung(self):
+        got = self.page.evaluate(r"""() => H.auto.lyricLines(['Autor: Fulano', '.', 'Linha um', '2 Linha dois (bis)', 'Letra: Beltrano',
+          'Autor da vida. Cristo, Deus!', 'Verso final (2x)', '- “Fala do diálogo”', '   ', 'Música: X'].join('\n')).map((l) => l.join(' '))""")
+        self.assertEqual(got, ['linha um', 'linha dois', 'linha dois', 'autor da vida cristo deus', 'verso final', 'verso final', 'fala do dialogo'])
+
+    def test_audit_of_the_640_hymns_finds_exactly_the_known_problems(self):
+        audit = self.page.evaluate(r"""() => {
+          const out = { hymns: H.harpa.all().length, noWords: [], credits: [], repeats: [], emptyLast: 0, creditsLeft: 0, units: 0 };
+          const CREDIT = /^\s*(autor|autora|autores|letra|musica|traducao|versao|compositor|compositora|fonte)\s*:/;
+          const parts = (h) => [...(h.estrofes || []).map((e, i) => ['Estrofe ' + (i + 1), e]), ...(h.coro ? [['Coro', h.coro]] : [])];
+          for (const h of H.harpa.all()) for (const [name, text] of parts(h)) {
+            const unit = H.auto.unit({ blocks: [{ text }] });
+            out.units++;
+            if (!unit.exp.length) out.emptyLast++;
+            const raw = text.split(/\r?\n/);
+            const sung = H.auto.lyricLines(text);
+            if (raw.some((l) => l.trim() && !/[A-Za-zÀ-ÿ]/.test(l))) out.noWords.push(h.numero + ' ' + name);
+            if (raw.some((l) => CREDIT.test(H.norm(l)))) out.credits.push(h.numero + ' ' + name);
+            if (raw.some((l) => /\(\s*(bis|\d\s*x|x\s*\d)\s*\)\s*$|\s\bbis\b\s*$/i.test(l))) out.repeats.push(h.numero + ' ' + name);
+            if (sung.some((words) => words.includes('autor') && words.length > 3 && /^autor$/.test(words[0]) && raw.some((l) => CREDIT.test(H.norm(l))))) out.creditsLeft++;
+          }
+          return out;
+        }""")
+        print('\nauditoria do acervo:', audit)
+        self.assertEqual(audit['hymns'], 640)
+        self.assertEqual(sorted(audit['noWords']), ['295 Estrofe 2', '380 Estrofe 4'])
+        self.assertEqual(sorted(audit['credits']), ['15 Estrofe 4', '33 Estrofe 5'])
+        self.assertEqual(audit['repeats'], ['620 Coro'])
+        self.assertEqual(audit['emptyLast'], 0)
+        self.assertEqual(audit['creditsLeft'], 0)
+
+
+class ReconnectionTest(VoiceCase):
+    """Depois de uma reconexão o que o reconhecedor já confirmou continua valendo, mas não vale duas vezes."""
+
+    def setup_hymn_4(self):
+        self.listen()
+        self.page.evaluate("H.harpa.lib.select(4, true)")   # estrofe 1: a última linha repete a segunda ("Deus velará por ti")
+        self.assertTrue(self.page.evaluate('H.auto.follow(true)'))
+        raw = self.page.evaluate("H.rail.meta().slides[0].blocks[0].text")
+        self.lines = [line for line in raw.split('\n') if any(ch.isalpha() for ch in line)]
+        self.assertEqual(self.lines[-1].lower().rstrip('.;,'), self.lines[1].lower().rstrip('.;,'))
+        self.assertEqual(self.shown(), 'Estrofe 1 de 5')
+
+    def reconnect(self):
+        self.page.evaluate('__sr.drop()')
+        self.page.clock.run_for(1500)
+        self.assertGreaterEqual(self.page.evaluate('__sr.active'), 1)
+
+    def test_a_replayed_final_after_reconnecting_is_not_counted_twice(self):
+        self.setup_hymn_4()
+        before = ' '.join(self.lines[:3])
+        self.say(before, final=True)                       # sessão 1: três linhas, o telão espera a última
+        self.page.clock.run_for(3000)
+        self.assertEqual(self.shown(), 'Estrofe 1 de 5')
+        words = self.page.evaluate('H.auto.heard().length')
+        self.reconnect()
+        self.say(before, final=True)                       # sessão 2: o reconhecedor repete o mesmo final
+        self.page.clock.run_for(3000)
+        self.assertEqual(self.page.evaluate('H.auto.heard().length'), words)          # não dobrou
+        self.assertEqual(self.shown(), 'Estrofe 1 de 5')   # sem ele, a repetição emprestava a última linha (igual à segunda)
+        self.say(self.lines[3], final=True)                # a última linha de verdade vale
+        self.page.wait_for_function('() => H.state.slide.label !== "Estrofe 1 de 5"')
+
+    def test_the_same_text_sung_again_later_in_the_new_session_does_count(self):
+        self.setup_hymn_4()
+        before = ' '.join(self.lines[:3])
+        self.say(before, final=True)
+        self.page.clock.run_for(3000)
+        self.reconnect()
+        self.say('a paz do Senhor irmãos', final=True)     # a sessão nova começa com outra fala
+        self.page.clock.run_for(6000)                      # e só muito depois o coral volta a cantar as mesmas linhas
+        self.say(before, final=True)
+        self.page.wait_for_function('() => H.state.slide.label !== "Estrofe 1 de 5"')
+
+    def test_an_unfinished_partial_does_not_survive_the_reconnection(self):
+        self.setup_hymn_4()
+        self.say(' '.join(self.lines[:3]), final=False)
+        self.reconnect()
+        self.assertEqual(self.page.evaluate('H.auto.heard().length'), 0)
+
+    def test_the_ledger_replay_rules(self):
+        got = self.page.evaluate(r"""() => {
+          const ledger = H.voiceAdapt.ledger((t) => t.split(' ').filter(Boolean));
+          const feed = (type, text, key) => ledger.feed({ type, text, key });
+          feed('final', 'um dois tres quatro cinco', '1:0');
+          const out = {};
+          feed('final', 'um dois tres quatro cinco', '2:0');           // sessão nova repete o final inteiro
+          out.replayed = ledger.words().join(' ');
+          feed('final', 'um dois tres quatro cinco seis sete', '2:1');   // a repetição seguida de fala nova: só a nova vale
+          out.extra = ledger.words().join(' ');
+          feed('final', 'um dois', '3:0');                             // menos de 4 palavras iguais: fala nova, não reenvio
+          out.short = ledger.words().slice(-2).join(' ');
+          return out;
+        }""")
+        self.assertEqual(got['replayed'], 'um dois tres quatro cinco')
+        self.assertEqual(got['extra'], 'um dois tres quatro cinco seis sete')
+        self.assertEqual(got['short'], 'um dois')
+
+
+class IndependenceTest(VoiceCase):
+    """Canto e leitura se adaptam cada um com as próprias medidas."""
+
+    def snap(self):
+        return self.page.evaluate('H.voiceAdapt.snapshot()')
+
+    def test_reading_and_singing_do_not_feed_each_others_estimates(self):
+        self.listen()
+        self.utter('Lucas doze versículo seis')
+        self.expect_shown('Lucas 12:6 – ACF')
+        for v in (6, 7, 8):                               # leitura lenta
+            words = verse_words(v).split()
+            for n in range(1, len(words)):
+                self.say(' '.join(words[:n]), final=False)
+                self.page.clock.run_for(1500)
+            self.say(' '.join(words), final=True)
+            self.page.clock.run_for(100)
+        reading = self.snap()
+        self.assertEqual(reading['song']['samples']['pace'], 0)            # o canto não ouviu nada
+        self.assertLess(reading['read']['pace'], 1.6)   # bem abaixo da partida (2,6)
+        self.utter('Harpa Cristã quinze')                                  # canto rápido, sem nenhum versículo no ar
+        text = self.page.evaluate("H.rail.meta().slides[0].blocks[0].text").replace('\n', ' ').split()
+        for n in range(1, len(text)):
+            self.say(' '.join(text[:n]), final=False)
+            self.page.clock.run_for(120)
+        singing = self.snap()
+        self.assertGreater(singing['song']['pace'], 3)
+        self.assertEqual(singing['read']['samples'], reading['read']['samples'])  # a leitura não ouviu o canto
+        self.assertAlmostEqual(singing['read']['pace'], reading['read']['pace'], delta=0.4)
+
+
+class SuddenChangeTest(VoiceCase):
+    def test_a_sudden_sustained_change_replaces_the_past_within_a_few_samples(self):
+        got = self.page.evaluate(r"""() => {
+          const t = H.voiceAdapt.tracker('song'); t.reset();
+          const u = (grown) => ({ key: 'k', isNew: false, final: false, grown, revised: false, shrank: false, duplicate: false });
+          let now = 1000; t.observe({ key: 'k', isNew: true, final: false, grown: 1, revised: false, shrank: false, duplicate: false }, now);
+          for (let i = 0; i < 16; i++) { now += 250; t.observe(u(1), now); }    // 4 palavras por segundo
+          const fast = t.snapshot(now).pace;
+          const trail = [];
+          for (let i = 0; i < 6; i++) { now += 1700; t.observe(u(1), now); trail.push(+t.snapshot(now).pace.toFixed(2)); }  // outra pessoa: 0,6 por segundo
+          return { fast, trail };
+        }""")
+        self.assertGreater(got['fast'], 3)
+        self.assertLess(got['trail'][-1], got['fast'] / 3)                  # em 6 amostras já está perto do novo ritmo
+        self.assertTrue(all(b <= a + 0.05 for a, b in zip(got['trail'], got['trail'][1:])), got['trail'])  # sem oscilar

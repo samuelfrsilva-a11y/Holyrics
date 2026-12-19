@@ -71,6 +71,10 @@
   //        editions() → [{version, verses[]}], switchEdition(version) → Promise, onEdition(from, to) }
   H.readAlong = (api) => {
     let on = false, state = 'idle', reason = '', finals = [], interim = [], seenAt = -1, evidenceAt = -1, misses = 0, quiet = null, switching = false;
+    // Ritmo e estabilidade de quem lê, medidos pelos resultados do reconhecedor (nunca pelo áudio), e quantas
+    // vezes seguidas o fim do versículo atual já apareceu sem ser confirmado.
+    const rhythm = H.voiceAdapt.tracker('read'), heardBy = H.voiceAdapt.ledger(words);
+    let endHits = 0, resent = false;
     // Palavras da frase em andamento que já foram usadas: o reconhecedor repete a frase inteira a cada parcial
     // e no final, e o que já valeu para um versículo não pode contar de novo para o seguinte.
     let cut = 0, flight = 0, lastAll = [];
@@ -81,7 +85,7 @@
       api.onChange(state, reason);
     };
     const hay = () => finals.concat(interim).slice(-WINDOW);
-    const clearWindow = () => { finals = []; interim = []; misses = 0; evidenceAt = -1; cut = flight; };
+    const clearWindow = () => { finals = []; interim = []; misses = 0; evidenceAt = -1; cut = flight; endHits = 0; };
     const arm = () => {
       if (quiet) clearTimeout(quiet);
       quiet = setTimeout(() => { quiet = null; if (on && state === 'following') change('paused', 'silence'); }, SILENCE_MS);
@@ -133,9 +137,19 @@
       let target = -1, run = null, verse = null;
       if (next.length && one.len >= need(next) && !explained(one)) { target = snap.last + 1; run = one; verse = next; }
       else if (after.length && two.len >= Math.max(5, need(after)) && !explained(two)) { target = snap.last + 2; run = two; verse = after; }
-      // A leitura chegou ao fim do versículo atual: passa já, sem esperar o próximo começar.
-      if (target < 0 && readingNow && next.length && here.end >= current.length - 1 && here.len >= Math.min(4, current.length)) {
-        target = snap.last + 1; run = null;
+      // A leitura chegou ao fim do versículo atual: passa já, sem esperar o próximo começar. O fim é a ÚLTIMA palavra
+      // (here.end é exclusivo): faltando ela, o versículo continua na tela, mesmo com todas as outras lidas. Se o
+      // trecho lido cobre o versículo e termina nela exata, avança no parcial; com falhas demais, ou com a última
+      // palavra só aproximada, espera o resultado final ou eventos consistentes (nunca o tempo).
+      const P = rhythm.params();
+      const atEnd = readingNow && next.length && here.end >= current.length && here.len >= Math.min(4, current.length);
+      endHits = atEnd ? endHits + (resent ? 0 : 1) : 0;  // o mesmo parcial reenviado não é evidência nova
+      if (target < 0 && atEnd) {
+        const covered = here.len >= Math.ceil(current.length * (1 - P.tol)), exact = heard[here.to - 1] === current[current.length - 1];
+        const settled = isFinal || !interim.length;
+        const proceed = covered && exact || settled || endHits >= P.confirm + 1;
+        H.voiceAdapt.note({ origin: 'read', verse: snap.last, final: isFinal, why: 'fim', covered, exact, settled, hits: endHits, wait: !proceed, params: P });
+        if (proceed) { target = snap.last + 1; run = null; rhythm.sample('omit', 1 - here.len / Math.max(1, here.end - here.at)); }
       }
       // Perdeu o fio (pausado por comentário ou silêncio) e a leitura seguiu adiante: um trecho longo, que não
       // existe em nenhum outro lugar, de um dos próximos versículos reencontra o ponto sem esperar o operador.
@@ -173,17 +187,19 @@
       get on() { return on; },
       start() {
         if (on) return;
-        on = true; flight = 0; lastAll = []; clearWindow(); seenAt = -1;
+        on = true; flight = 0; lastAll = []; clearWindow(); seenAt = -1; heardBy.clear();
         change(api.snapshot() ? 'following' : 'paused', api.snapshot() ? '' : 'not-live');
         arm();
       },
       stop() {
-        on = false; flight = 0; clearWindow(); seenAt = -1;
+        on = false; flight = 0; clearWindow(); seenAt = -1; heardBy.clear();
         if (quiet) { clearTimeout(quiet); quiet = null; }
         change('idle');
       },
       // O operador mudou o versículo ou o item: o que foi ouvido antes deixa de valer.
-      reset() { clearWindow(); seenAt = -1; if (on && state === 'paused' && reason === 'silence') change('following'); },
+      reset() { clearWindow(); seenAt = -1; heardBy.clear(); rhythm.forget(); if (on && state === 'paused' && reason === 'silence') change('following'); },
+      // Reconexão: o parcial da sessão anterior não vale; o que já foi confirmado (resultados finais) fica.
+      forget() { interim = []; cut = 0; lastAll = []; flight = 0; endHits = 0; heardBy.dropPartials(); rhythm.forget(); },
       feed(event) {
         if (!on) return;
         const all = words(event.text);
@@ -192,6 +208,10 @@
         arm();
         const snap = api.snapshot();
         if (!snap) { change('paused', 'not-live'); return; }
+        // Só a fala ouvida com um versículo no ar mede o ritmo de leitura: o canto de um hino e a pregação não.
+        const update = heardBy.feed(event);
+        resent = !!update.duplicate;
+        rhythm.observe(update);
         // Outro versículo na tela (por mim ou pelo operador): o que foi ouvido antes não vale para ele.
         if (seenAt !== snap.last) { clearWindow(); seenAt = snap.last; if (state === 'paused' && reason === 'not-live') change('following'); }
         // O que já foi usado da frase em andamento só vale até onde ela ia antes deste resultado.

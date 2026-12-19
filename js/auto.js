@@ -8,10 +8,11 @@
     // Ritmo em % do andamento previsto para o hino (100 = normal). Versões antigas guardavam segundos por slide.
     speed: Math.min(200, Math.max(50, Math.round(Number(stored.speed) || (Number(stored.seconds) ? 800 / Number(stored.seconds) : 100)))),
     finishSong: ['loop','stay','wall'].includes(stored.finishSong) ? stored.finishSong : 'wall',
-    keep: !!stored.keep, showHeard: stored.showHeard !== false,
-    voiceSens: Number(stored.voiceSens) || 0.55
+    keep: !!stored.keep, showHeard: stored.showHeard !== false
   };
   const save = () => H.ls.set('auto', cfg);
+  // A sensibilidade manual (1 a 9) deixou de existir: o valor antigo sai de hw_auto e os demais ajustes ficam.
+  if ('voiceSens' in stored) save();
   const clamp = (value,min,max) => Math.max(min, Math.min(max,value));
   const now = () => performance.now();
   const textOf = slide => String(slide?.blocks?.[0]?.text || '');
@@ -69,19 +70,20 @@
   document.addEventListener('visibilitychange', () => { if (E.on && document.visibilityState === 'visible') wake(true); });
 
   // ---------- Motor por tempo ----------
-  function startSlide() {
+  // keep: a troca veio da própria voz; o que foi ouvido além do fim do slide anterior vale para o novo.
+  function startSlide(keep) {
     E.acc = 0;
     E.dur = estimate(run && run.slides[run.idx]);
     E.last = now();
-    voice.reset();
+    voice.reset(keep);
   }
-  function go(i) {
+  function go(i, keep) {
     run.idx = i;
     E.internal = true;
     try {
       if (H.rail.meta().uid === run.uid) H.rail.go(i); else H.project(run.slides[i], { ...run, idx: i, end: i, count: run.slides.length });
     } finally { E.internal = false; }
-    startSlide();
+    startSlide(keep);
   }
   function next() {
     if (!run) return stop();
@@ -160,7 +162,6 @@
     if (E.on) { E.paused = false; E.voiceErr = ''; voice.start(); ui(); } else start();
     return true;
   }
-  function setSens(value) { cfg.voiceSens = clamp(Number(value) || 0.55, 0.3, 0.9); save(); syncSettings(); }
 
   // ---------- Reação ao que é projetado ----------
   H.on('slide', (slide) => {
@@ -181,6 +182,8 @@
   H.on('tick', tick);
 
   // ---------- Modo voz ----------
+  // O avanço do canto só obedece ao texto: nada aqui olha volume, silêncio, ganho ou o relógio. A decisão compara o
+  // que foi ouvido com a letra do slide atual e só passa para o PRÓXIMO slide diante de evidência do fim dele.
   const tokens = (s) => H.norm(s).split(/[^a-z]+/).filter(Boolean);
   function lev(a, b) {
     const m = a.length, n = b.length;
@@ -194,7 +197,7 @@
     return prev[n];
   }
   // Palavras "iguais" para o reconhecimento de voz (tolera plural, pequenas trocas).
-  function eq(a, b) {
+  function same(a, b) {
     if (a === b) return true;
     const mn = Math.min(a.length, b.length);
     if (mn < 3) return false;
@@ -202,53 +205,172 @@
     if (mn >= 5 && lev(a, b) <= 1) return true;
     return mn >= 8 && lev(a, b) <= 2;
   }
-  // Alinha o que foi ouvido à letra do slide pela maior subsequência comum: uma palavra engolida ou trocada
-  // pelo reconhecedor só tira aquela palavra e não desmancha o resto. Devolve a fração da letra ouvida e
-  // até onde da letra a leitura chegou (índice da última palavra encontrada).
-  function align(exp, heard) {
-    const hay = heard.slice(-Math.max(60, exp.length * 4)), n = exp.length, m = hay.length;
-    const dp = Array.from({ length: n + 1 }, () => new Uint16Array(m + 1));
-    const same = Array.from({ length: n }, (_, i) => hay.map((word) => eq(exp[i], word)));
-    for (let i = 1; i <= n; i++) {
-      for (let j = 1; j <= m; j++) dp[i][j] = same[i - 1][j - 1] ? dp[i - 1][j - 1] + 1 : Math.max(dp[i - 1][j], dp[i][j - 1]);
+  let eqMemo = new Map();
+  function eq(a, b) {
+    if (a === b) return true;
+    const key = a + '|' + b;
+    let known = eqMemo.get(key);
+    if (known === undefined) {
+      if (eqMemo.size > 6000) eqMemo = new Map();
+      known = same(a, b);
+      eqMemo.set(key, known);
     }
-    let i = n, j = m, last = -1;
-    while (i > 0 && j > 0) {
-      if (same[i - 1][j - 1] && dp[i][j] === dp[i - 1][j - 1] + 1) { if (last < 0) last = i - 1; i--; j--; }
-      else if (dp[i - 1][j] >= dp[i][j - 1]) i--;
-      else j--;
-    }
-    return { cover: dp[n][m] / n, last };
+    return known;
   }
-  // A leitura chegou ao fim da letra? Basta uma das últimas palavras: a última sozinha costuma ser a mal ouvida.
-  const reachedEnd = (exp, hit) => hit.last >= exp.length - Math.max(2, Math.round(exp.length * 0.2));
-  // Devolve o índice do slide que acabou de ser lido (ou -1). Também detecta pulos de até 2 slides e, se a
-  // letra ouvida já passou bem do slide atual sem casar com ele, procura nos slides seguintes.
-  function findAdvance(slides, i, win, sens) {
-    const seen = slides.slice(0, i + 1).map((slide) => tokens(textOf(slide)).join(' '));
-    const test = (j, need) => {
-      const exp = tokens(textOf(slides[j]));
-      if (!exp.length) return false;
-      // Um texto igual ao de um slide já cantado (coro repetido) é ambíguo: não é pulo.
-      if (j > i && (win.length < exp.length * 0.5 || seen.includes(exp.join(' ')))) return false;
-      const hit = align(exp, win);
-      return hit.cover >= need && (exp.length <= 2 ? hit.cover >= 1 : reachedEnd(exp, hit));
-    };
-    for (let j = i; j <= Math.min(i + 2, slides.length - 1); j++) if (test(j, j === i ? sens : Math.max(sens, 0.7))) return j;
-    // Perdeu o fio: já se cantou mais de um slide inteiro sem casar com nenhum dos próximos.
-    const here = tokens(textOf(slides[i])).length;
-    if (win.length >= here * 1.5) for (let j = i + 3; j < slides.length; j++) if (test(j, Math.max(sens, 0.8))) return j;
-    return -1;
+  // Alinhamento monótono da letra com o que foi ouvido (maior subsequência comum aproximada): uma palavra engolida
+  // ou trocada só tira aquela palavra. Cada palavra ouvida serve a uma só palavra da letra e, entre alinhamentos do
+  // mesmo tamanho, vale o que usa as primeiras palavras da letra: um trecho repetido no fim (coro, refrão) não pode
+  // "emprestar" as palavras já cantadas das linhas anteriores e parecer que o fim foi cantado.
+  function pairsOf(exp, heard) {
+    const n = exp.length, m = heard.length;
+    if (!n || !m) return [];
+    const ok = exp.map((word) => heard.map((other) => eq(word, other)));
+    const best = Array.from({ length: n + 1 }, () => new Uint16Array(m + 1));
+    for (let i = n - 1; i >= 0; i--) {
+      for (let j = m - 1; j >= 0; j--) best[i][j] = ok[i][j] ? best[i + 1][j + 1] + 1 : Math.max(best[i + 1][j], best[i][j + 1]);
+    }
+    const pairs = [];
+    for (let i = 0, j = 0; i < n && j < m;) {
+      if (ok[i][j]) { pairs.push([i, j]); i++; j++; }
+      else if (best[i][j + 1] >= best[i + 1][j]) j++;
+      else i++;
+    }
+    return pairs;
+  }
+  // A letra de um slide: palavras, e onde começa a última linha (a que fecha a unidade).
+  let unitMemo = new Map();
+  // O que há de cantável na letra, linha a linha. A letra projetada não muda; só o modelo do acompanhamento ignora
+  // o que ninguém canta: pontuação isolada, créditos ("Autor: ...") e a marcação de repetição "(bis)", "(2x)" ou
+  // "(x2)", que repete a linha (a segunda vez também precisa ser cantada antes de o slide passar).
+  const CREDIT = /^\s*(autor|autora|autores|letra|musica|traducao|versao|compositor|compositora|fonte)\s*:/;
+  const REPEAT = /\(\s*(bis|\d\s*x|x\s*\d)\s*\)\s*$|\s\bbis\b\s*$/i;
+  function lyricLines(text) {
+    const out = [];
+    for (const raw of String(text || '').split(/\r?\n/)) {
+      if (CREDIT.test(H.norm(raw))) continue;
+      let line = raw, times = 1;
+      const mark = REPEAT.exec(line);
+      if (mark) { line = line.slice(0, mark.index); times = /bis/i.test(mark[1] || 'bis') ? 2 : Math.min(3, Number(/\d/.exec(mark[1])[0]) || 2); }
+      const words = tokens(line);
+      for (let k = 0; k < times && words.length; k++) out.push(words);
+    }
+    return out;
+  }
+  function unitOf(slide) {
+    const text = textOf(slide);
+    let unit = unitMemo.get(text);
+    if (!unit) {
+      if (unitMemo.size > 300) unitMemo = new Map();
+      const exp = [];
+      let last = 0;
+      for (const words of lyricLines(text)) { last = exp.length; exp.push(...words); }
+      unit = { exp, last, text: exp.join(' ') };
+      unitMemo.set(text, unit);
+    }
+    return unit;
+  }
+  // O que o alinhamento diz de um slide: quantas palavras da letra foram ouvidas antes e na última linha, onde o
+  // trecho começa e termina na letra e no que foi ouvido, e se a última palavra foi ouvida (exata ou aproximada).
+  function measure(unit, heard) {
+    const { exp, last } = unit, n = exp.length;
+    const got = new Array(n).fill(-1);
+    for (const [e, h] of pairsOf(exp, heard)) got[e] = h;
+    const m = { pre: 0, tail: 0, firstE: -1, lastE: -1, firstH: -1, lastH: -1 };
+    for (let e = 0; e < n; e++) {
+      if (got[e] < 0) continue;
+      if (e < last) m.pre++; else m.tail++;
+      if (m.firstE < 0) { m.firstE = e; m.firstH = got[e]; }
+      m.lastE = e; m.lastH = got[e];
+    }
+    m.matched = m.pre + m.tail;
+    m.end = got[n - 1] >= 0;
+    m.exactEnd = m.end && heard[got[n - 1]] === exp[n - 1];
+    return m;
+  }
+  // Maior trecho seguido em comum entre duas listas de palavras.
+  function sharedRun(a, b) {
+    let best = 0;
+    for (let i = 0; i < a.length; i++) {
+      for (let j = 0; j < b.length; j++) {
+        let k = 0;
+        while (i + k < a.length && j + k < b.length && eq(a[i + k], b[j + k])) k++;
+        if (k > best) best = k;
+      }
+    }
+    return best;
+  }
+  const rate = (m) => {
+    const span = m.lastE - m.firstE + 1, hspan = m.lastH - m.firstH + 1;
+    return { omit: (span - m.matched) / span, extra: (hspan - m.matched) / hspan };
+  };
+
+  // Decide, com o que foi ouvido (win) e os parâmetros atuais (P), se o slide i terminou. Devolve a medida do slide
+  // atual e, se houver evidência, o veredito: to = slide que passa a valer, upTo = quantas palavras ouvidas já valeram.
+  //  fim: a última palavra e pelo menos dois terços da última linha foram ouvidos, depois das linhas anteriores
+  //       (que precisam estar presentes, menos as omissões que a tolerância permite). Sem a última palavra, nada.
+  //  inicio-do-proximo: o fim foi omitido pelo reconhecedor, mas as linhas anteriores estão lá e logo depois vem uma
+  //       sequência própria do começo do próximo slide, que não existe no atual.
+  //  reposicionar: a fala não tem nada a ver com o slide atual e completa, sem falta, um dos seguintes ainda não cantado.
+  // "clean" avança já no parcial; "ambiguous" espera confirmação (resultado final ou eventos consistentes).
+  function judge(slides, i, win, P) {
+    const unit = unitOf(slides[i]), n = unit.exp.length;
+    if (!n) return { m: null, verdict: null };
+    const look = Math.max(60, Math.ceil(n * P.look)), off = Math.max(0, win.length - look), heard = win.slice(off);
+    const m = measure(unit, heard);
+    const tailLen = n - unit.last, preLen = unit.last;
+    const tailNeed = !preLen ? Math.ceil(tailLen * 0.8) : tailLen <= 2 ? tailLen : Math.ceil(tailLen * 0.66);
+    const preNeed = Math.ceil(preLen * (1 - P.tol));
+    if (m.end && m.tail >= tailNeed && m.pre >= preNeed) {
+      const clean = m.exactEnd && m.tail === tailLen && m.pre >= Math.ceil(preLen * (1 - Math.min(P.tol, 0.10)));
+      return { m, verdict: { kind: clean ? 'clean' : 'ambiguous', why: 'fim', to: i + 1, upTo: off + m.lastH + 1, proofTo: off + m.lastH + 1 } };
+    }
+    const next = slides[i + 1];
+    if (next && m.matched >= Math.ceil(n * 0.6)) {
+      const first = unitOf(next).exp, size = Math.min(P.recover, first.length), after = heard.slice(m.lastH + 1);
+      // size palavras, em ordem e juntas, entre as size+1 de uma janela do começo do próximo slide (uma pode ter sido
+      // mal ouvida) e que não existam no atual. Se o começo repete o atual, ou foi perdido, vale a primeira janela
+      // seguinte que seja própria do próximo slide: cantá-la prova que o atual terminou.
+      for (let at = 0; size >= 3 && at <= Math.min(8, first.length - size); at++) {
+        const own = first.slice(at, at + size);
+        if (sharedRun(unit.exp, own) >= Math.min(3, size)) continue;
+        const run = pairsOf(first.slice(at, at + size + 1), after);
+        if (run.length >= size && run[run.length - 1][1] - run[0][1] < size + 3) {
+          return { m, verdict: { kind: 'ambiguous', why: 'inicio-do-proximo', to: i + 1, upTo: off + m.lastH + 1, proofTo: off + m.lastH + 1 + run[run.length - 1][1] + 1 } };
+        }
+      }
+    }
+    if (m.matched < n * 0.35 && win.length >= 6) {
+      const seen = new Set(slides.slice(0, i + 1).map((slide) => unitOf(slide).text));
+      for (let j = i + 1; j < slides.length && j <= i + 4; j++) {
+        const other = unitOf(slides[j]);
+        // O coro se repete por natureza: cantado "fora de hora" ele não prova a posição. Só estrofes reposicionam.
+        if (!other.exp.length || seen.has(other.text) || /^coro/i.test(slides[j].label || '')) continue;
+        const mj = measure(other, heard), len = other.exp.length - other.last;
+        if (mj.end && mj.exactEnd && mj.tail === len && mj.pre >= Math.ceil(other.last * 0.9)) {
+          return { m, verdict: { kind: 'ambiguous', why: 'reposicionar', to: j + 1, upTo: off + mj.lastH + 1, proofTo: off + mj.lastH + 1, extra: 1 } };
+        }
+      }
+    }
+    return { m, verdict: null };
   }
 
-  // Quem ouve é o serviço único H.speech; aqui só se consome o texto reconhecido.
+  // Quem ouve é o serviço único H.speech; aqui só se consome o texto reconhecido. O razão guarda cada resultado
+  // pela chave (sessão:índice) e o estimador "song" mede o canto para ajustar os parâmetros da decisão.
+  const song = H.voiceAdapt.tracker('song'), ledger = H.voiceAdapt.ledger(tokens);
+  let movedAt = 0;
   const voice = {
-    on: false, finals: [], interim: [], cur: [], consumed: 0, last: '', unsubscribe: null,
+    on: false, unsubscribe: null, hits: 0, hitKey: '', sampled: -1,
     supported() { return H.speech.supported(); },
-    reset() { this.consumed = this.cur.length; },
+    // Troca manual ou slide novo: o que foi ouvido até agora vale para o anterior. Pela voz (keep), o que vier
+    // depois do fim reconhecido fica para o slide novo.
+    reset(keep) {
+      if (!keep) ledger.consumeAll();
+      this.hits = 0; this.hitKey = ''; this.sampled = -1;
+    },
+    get last() { return ledger.recent(7).join(' '); },
     start() {
       if (this.on) return;
-      this.on = true; this.finals = []; this.interim = []; this.cur = []; this.consumed = 0; this.last = '';
+      this.on = true; ledger.clear(); this.reset();
       this.unsubscribe = H.speech.subscribe((event) => this.onEvent(event));
       H.speech.acquire('auto');
     },
@@ -266,25 +388,46 @@
         ui();
         return;
       }
-      if (event.type === 'final') { this.finals.push(...tokens(event.text)); this.interim = []; }
-      else this.interim = tokens(event.text);
-      if (this.finals.length > 400) { const drop = this.finals.length - 400; this.finals.splice(0, drop); this.consumed = Math.max(0, this.consumed - drop); }
-      this.cur = this.finals.concat(this.interim);
-      if (this.consumed > this.cur.length) this.consumed = this.cur.length;
-      this.last = this.cur.slice(-7).join(' ');
-      voiceCheck();
+      const update = ledger.feed(event);
+      if (!update.ignored) {
+        song.observe(update);
+        voiceCheck(update, event.type === 'final');
+      }
       ui();
     },
   };
 
-  function voiceCheck() {
-    if (!run || !E.on || E.paused || H.state.screen !== 'normal' || E.mode !== 'voice') return;
-    const win = voice.cur.slice(voice.consumed);
-    if (win.length < 2) return;
-    const j = findAdvance(run.slides, run.idx, win, cfg.voiceSens);
-    if (j < 0) return;
-    voice.consumed = voice.cur.length;
-    if (j + 1 < run.slides.length) go(j + 1); else finish();
+  // Aprende com o trecho bem alinhado: omissões no meio e palavras a mais, uma amostra a cada 4 palavras de avanço.
+  function learnRhythm(m) {
+    if (!m || m.matched < 6 || m.lastE < voice.sampled + 4) return;
+    voice.sampled = m.lastE;
+    const seen = rate(m);
+    song.sample('omit', seen.omit);
+    song.sample('extra', seen.extra);
+  }
+
+  function voiceCheck(update, final) {
+    for (let step = 0; step < 2; step++) {
+      if (!run || !E.on || E.paused || H.state.screen !== 'normal' || E.mode !== 'voice') return;
+      const win = ledger.words();
+      if (win.length < 2) return;
+      const P = song.params(), { m, verdict } = judge(run.slides, run.idx, win, P);
+      learnRhythm(m);
+      if (!verdict) { voice.hits = 0; voice.hitKey = ''; return; }
+      const id = verdict.why + ':' + verdict.to;
+      // Um parcial reenviado sem nenhuma mudança não traz informação nova: não conta como confirmação.
+      voice.hits = voice.hitKey === id ? voice.hits + (update.duplicate ? 0 : 1) : 1;
+      voice.hitKey = id;
+      // Evidência ambígua: o resultado final do reconhecedor (a prova já fechada) ou, além do evento que a trouxe,
+      // `confirm` eventos DIFERENTES que a mantêm. Reenvio idêntico e tempo nunca confirmam.
+      const settled = ledger.settled(verdict.proofTo);
+      const wait = verdict.kind !== 'clean' && !settled && voice.hits < P.confirm + 1 + (verdict.extra || 0);
+      H.voiceAdapt.note({ origin: 'song', slide: run.idx, key: update.key, final, kind: verdict.kind, why: verdict.why, to: verdict.to, hits: voice.hits, wait, params: P });
+      if (wait) return;
+      movedAt = now();
+      ledger.consumeTo(verdict.upTo);
+      if (verdict.to < run.slides.length) go(verdict.to, true); else { finish(); return; }
+    }
   }
 
   // ---------- Interface (cartão na coluna lateral) ----------
@@ -363,7 +506,7 @@
   H.auto = {
     cfg, eligible, estimate, baseSeconds, fmt, init, mountSettings, toggle, stop,
     faster: () => setSpeed(cfg.speed + 10), slower: () => setSpeed(cfg.speed - 10),
-    follow, setSens, DEFAULT_SENS: 0.55,
+    follow, judge, lyricLines, unit: unitOf, movedAt: () => movedAt, heard: () => ledger.words().slice(),
     get running() { return E.on; },
     get internal() { return E.internal; },
     get voiceFollowing() { return E.on && E.mode === 'voice'; },
