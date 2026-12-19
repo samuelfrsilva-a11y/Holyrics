@@ -1,0 +1,40 @@
+AD Kasper - pacote de atualizacao (versao {VERSAO}, commit {COMMIT})
+
+O QUE ESTE PACOTE FAZ
+Atualiza uma instalacao EXISTENTE do AD Kasper no Windows (edicao Igreja, porta 17358). Nao cria outra instalacao, outro atalho nem outro
+iniciador: troca so os arquivos que mudaram e o Abrir-AD-Kasper.exe, e faz backup antes. Seus dados (favoritos, roteiros, louvores,
+traducoes, aprendizado coletivo, configuracoes) ficam no navegador e NAO sao tocados: a porta e o endereco continuam os mesmos.
+
+COMO ATUALIZAR (cerca de 2 minutos)
+1. Feche o AD Kasper: a janela preta do iniciador (Abrir-AD-Kasper), o painel e a janela da projecao.
+2. Extraia este ZIP em qualquer pasta (por exemplo, na Area de Trabalho). Nao extraia por cima da instalacao.
+3. De dois cliques em Atualizar-AD-Kasper.bat. Ele procura sozinho a pasta onde esta o Abrir-AD-Kasper.exe (se achar mais de uma, pergunta;
+   se nao achar, pede o caminho), mostra o que vai trocar e pergunta S/N.
+   Para indicar a pasta:  Atualizar-AD-Kasper.bat -Pasta "C:\caminho\da\instalacao"
+4. O script faz o backup em <instalacao>\Backup-AD-Kasper\<data-hora>, troca so os arquivos diferentes, confere cada um por SHA-256 e,
+   se qualquer conferencia falhar, desfaz tudo sozinho.
+5. Abra o Abrir-AD-Kasper.exe normalmente. Pronto: a versao nova ja abre sozinha.
+
+POR QUE NAO PRECISA FAZER MAIS NADA NO NAVEGADOR
+O navegador guarda uma copia do aplicativo para funcionar offline e, quando o Chrome fecha por inteiro, ele continuava mostrando a versao
+antiga. O Abrir-AD-Kasper.exe novo abre todas as janelas por uma pagina de conferencia: se o cache do navegador for de outra versao, ele atualiza
+o aplicativo guardado e ativa a versao nova na hora (os caches antigos sao apagados por ela mesma). Se o cache ja for desta versao, nao faz nada.
+Nada de favoritos, roteiros, louvores, configuracoes ou aprendizado e nada de outros sites e tocado. Nao e preciso usar o F12, o Console,
+apagar cache nem mexer nas configuracoes do Chrome. Uma projecao que ja esteja no ar nao e interrompida.
+
+COMO CONFERIR QUE ATUALIZOU
+ - Em Configuracoes > Assistente de voz aparece "Sensibilidade automatica" e NAO ha mais o controle de 1 a 9.
+ - No navegador, abra http://127.0.0.1:17358/js/voice-adapt.js : o arquivo abre (na versao antiga da erro 404).
+
+COMO VOLTAR A VERSAO ANTERIOR
+ - Feche o AD Kasper. Abra a pasta <instalacao>\Backup-AD-Kasper\<data-hora> e de dois cliques em Reverter-AD-Kasper.bat.
+ - Ele restaura os arquivos como estavam e apaga o que a atualizacao criou. O iniciador novo FICA, de proposito: e ele que faz o navegador
+   carregar os arquivos restaurados. Para restaurar tambem o iniciador antigo:  Reverter-AD-Kasper.bat -ComExe
+ - Abra o Abrir-AD-Kasper.exe normalmente.
+
+O QUE O SCRIPT NAO FAZ
+ - Nao apaga arquivos, nao mexe em config.js nem em dados\harpa.js se ja existirem (sao da igreja) e nao mexe nos dados do navegador.
+ - Recusa atualizar a edicao Distribuicao (porta 17359), uma pasta que nao seja uma instalacao do AD Kasper ou com o AD Kasper aberto.
+ - Com -SemExe (Atualizar-AD-Kasper.bat -SemExe) mantem o executavel antigo. A voz funciona, mas o Chrome automatico, a projecao no segundo
+   monitor e a conferencia do cache so existem no executavel novo; com o antigo, a versao nova so assume depois de fechar todas as janelas
+   do AD Kasper com o Chrome ainda aberto.

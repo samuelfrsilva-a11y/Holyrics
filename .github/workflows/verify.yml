@@ -20,6 +20,14 @@ jobs:
         with:
           go-version: '1.26.x'
           cache: false
+      - name: Testes do iniciador (parte portátil)
+        run: |
+          mkdir /tmp/iniciador
+          cp tools/launcher.go tools/display.go tools/display_test.go /tmp/iniciador/
+          cd /tmp/iniciador
+          go mod init launcher
+          go vet ./...
+          go test ./...
       - run: python tools/release.py --out dist --windows
       - uses: actions/upload-artifact@v4
         with:

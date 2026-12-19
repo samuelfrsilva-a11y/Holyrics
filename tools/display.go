@@ -49,6 +49,16 @@ type displayBackend interface {
 
 var backend displayBackend
 
+// Endereço pelo qual o iniciador abre uma janela do AD Kasper: base termina em "/", page é "" (painel) ou
+// "projetor.html" e hash é o "#desk=..." do gerenciador de telas. A página /atualizar confere o cache do navegador e segue.
+func entryURL(base, page, hash string) string {
+	query := ""
+	if page == "projetor.html" {
+		query = "?p=projetor"
+	}
+	return base + "atualizar" + query + hash
+}
+
 func defaultDisplayConfig() displayConfig {
 	return displayConfig{AutoOpen: true, Fullscreen: true, Reconnect: true}
 }

@@ -23,6 +23,12 @@ self.addEventListener('install', event => {
     }));
   })());
 });
+// Só o iniciador do Windows pede isto (página /atualizar), no começo da sessão, quando o cache do navegador é de outra
+// versão: ele atualiza o registro e ativa a versão nova na hora, em vez de esperar as páginas antigas se fecharem (com o
+// Chrome fechado por inteiro elas nunca "se fechavam"). O aplicativo em si nunca manda esta mensagem.
+self.addEventListener('message', event => {
+  if (event.data === 'ad-kasper:ativar') self.skipWaiting();
+});
 self.addEventListener('activate', event => {
   event.waitUntil((async () => {
     const stale = (await caches.keys()).filter(name => name.startsWith(PREFIX) && name !== CACHE);

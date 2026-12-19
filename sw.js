@@ -40,7 +40,7 @@ const FILES = {
   "js/wallpaper.js": "b7750db14f80804913f7c0f7db0c1423d8782807f7696fa07df342d7b8faf1c1"
 };
 const PREFIX = 'ad-kasper-shell:' + self.registration.scope + ':';
-const CACHE = PREFIX + '5e31e4999b646e0e29';
+const CACHE = PREFIX + 'e2f5f4f0c63ec594cb';
 const ROOT = self.registration.scope;
 const urls = new Map(Object.entries(FILES).map(([path, hash]) => [new URL(path, ROOT).href, hash]));
 
@@ -61,6 +61,12 @@ self.addEventListener('install', event => {
       await cache.put(url, asset);
     }));
   })());
+});
+// Só o iniciador do Windows pede isto (página /atualizar), no começo da sessão, quando o cache do navegador é de outra
+// versão: ele atualiza o registro e ativa a versão nova na hora, em vez de esperar as páginas antigas se fecharem (com o
+// Chrome fechado por inteiro elas nunca "se fechavam"). O aplicativo em si nunca manda esta mensagem.
+self.addEventListener('message', event => {
+  if (event.data === 'ad-kasper:ativar') self.skipWaiting();
 });
 self.addEventListener('activate', event => {
   event.waitUntil((async () => {

@@ -325,7 +325,11 @@ func isPanelTitle(title string) bool {
 	return strings.Contains(title, "AD Kasper") && strings.Contains(title, "Mesa de proje")
 }
 
-func (c *controller) projectorURL() string { return c.url + "projetor.html#desk=" + c.session }
+func (c *controller) projectorURL() string {
+	return entryURL(c.url, "projetor.html", "#desk="+c.session)
+}
+
+func (c *controller) panelURL() string { return entryURL(c.url, "", "#desk="+c.session) }
 
 func (c *controller) launchProjector(target *monitor) {
 	args := []string{"--app=" + c.projectorURL()}
@@ -350,7 +354,7 @@ func (c *controller) launchPanel(primary *monitor) {
 	if primary != nil {
 		args = append(args, fmt.Sprintf("--window-position=%d,%d", primary.X, primary.Y))
 	}
-	if err := exec.Command(c.chrome, append(args, c.url+"#desk="+c.session)...).Start(); err != nil {
+	if err := exec.Command(c.chrome, append(args, c.panelURL())...).Start(); err != nil {
 		log.Println("painel:", err)
 	}
 	c.panelFrom = time.Now()
@@ -587,7 +591,7 @@ func openWindowsDesk(url string) error {
 	}
 	chrome := findChrome()
 	if chrome == "" {
-		return openDefaultBrowser(url)
+		return openDefaultBrowser(entryURL(url, "", ""))
 	}
 	var secret [16]byte
 	if _, err := rand.Read(secret[:]); err != nil {
